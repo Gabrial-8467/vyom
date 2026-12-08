@@ -1,0 +1,8 @@
+[package]
+name = "vyom"
+version = "1.0.0"
+edition = "2021"
+
+[[bin]]
+name = "vyom"
+path = "src/main.rs"

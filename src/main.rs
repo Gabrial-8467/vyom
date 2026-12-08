@@ -1,0 +1,275 @@
+use std::env;
+use std::fs;
+use std::io::{self, BufRead, Read, Write};
+use std::process;
+use std::time::Instant;
+
+use vyom::ast;
+use vyom::compiler::Compiler;
+use vyom::lexer::Lexer;
+use vyom::lsp::{self, json_escape};
+use vyom::parser::Parser;
+use vyom::type_checker::TypeChecker;
+use vyom::vm::VM;
+
+fn run_source_str(src: &str, name: &str, vm: &mut VM, print_stats: bool) -> Result<(), String> {
+    let t_total = Instant::now();
+
+    let t0 = Instant::now();
+    let tokens = Lexer::new(src).lex().map_err(|e| format!("Lexer error: {}", e))?;
+    let lex_s = t0.elapsed().as_secs_f64();
+
+    let t0 = Instant::now();
+    let ast = Parser::new(tokens).parse().map_err(|e| format!("Parse error: {}", e))?;
+    let parse_s = t0.elapsed().as_secs_f64();
+
+    TypeChecker::new().check(&ast).map_err(|e| format!("Type error: {}", e))?;
+
+    let t0 = Instant::now();
+    let code = Compiler::compile_module(&ast, name).map_err(|e| format!("Compile error: {}", e))?;
+    let compile_s = t0.elapsed().as_secs_f64();
+
+    if print_stats {
+        println!("Compiled module: {}", code.name);
+        println!("  consts: {}", code.consts.len());
+        println!("  instructions: {}", code.instructions.len());
+        println!("  nlocals: {}, argcount: {}", code.nlocals, code.argcount);
+        println!("[Rust VM] Running compiled code for {} ...", name);
+    }
+
+    let t0 = Instant::now();
+    let res = vm.run_code(&code).map_err(|e| format!("[Rust VM ERROR] {}", e))?;
+    let vm_s = t0.elapsed().as_secs_f64();
+
+    if print_stats {
+        let total_s = t_total.elapsed().as_secs_f64();
+        println!("[Rust VM] Completed. Result: {}", res.to_repr());
+        println!("\nTiming summary:");
+        println!("  lex      : {:.6}s", lex_s);
+        println!("  parse    : {:.6}s", parse_s);
+        println!("  compile  : {:.6}s", compile_s);
+        println!("  vm       : {:.6}s", vm_s);
+        println!("  total    : {:.6}s", total_s);
+    }
+
+    Ok(())
+}
+
+fn run_repl() {
+    let mut vm = VM::new();
+    let stdin = io::stdin();
+    let mut stdout = io::stdout();
+    println!("Vyom REPL (Rust VM) — type 'quit' or Ctrl-D to exit");
+    let mut buf = String::new();
+    let mut depth: i32 = 0;
+
+    loop {
+        if buf.is_empty() {
+            print!("vyom> ");
+        } else {
+            print!("... ");
+        }
+        let _ = stdout.flush();
+
+        let mut line = String::new();
+        match stdin.lock().read_line(&mut line) {
+            Ok(0) => {
+                println!();
+                break;
+            }
+            Ok(_) => {}
+            Err(e) => {
+                eprintln!("Read error: {}", e);
+                break;
+            }
+        }
+
+        let trimmed = line.trim();
+        if buf.is_empty() && (trimmed == "quit" || trimmed == "exit") {
+            break;
+        }
+
+        for ch in line.chars() {
+            match ch {
+                '{' | '(' | '[' => depth += 1,
+                '}' | ')' | ']' => depth -= 1,
+                _ => {}
+            }
+        }
+        buf.push_str(&line);
+        if depth > 0 {
+            continue;
+        }
+        depth = 0;
+        let src = std::mem::take(&mut buf);
+        if src.trim().is_empty() {
+            continue;
+        }
+        if let Err(e) = run_source_str(&src, "<repl>", &mut vm, false) {
+            eprintln!("{}", e);
+        }
+    }
+}
+
+fn run_lsp_info(src: &str) {
+    let mut tokens_json = Vec::new();
+    let mut diags_json = Vec::new();
+    let mut funcs_json = Vec::new();
+    let mut vars_json = Vec::new();
+
+    match Lexer::new(src).lex() {
+        Err(e) => {
+            diags_json.push(format!("{{\"message\":{},\"line\":0,\"col\":0}}", json_escape(&e)));
+        }
+        Ok(tokens) => {
+            for t in &tokens {
+                tokens_json.push(format!(
+                    "{{\"type\":{},\"lexeme\":{},\"line\":{},\"col\":{}}}",
+                    json_escape(&format!("{:?}", t.ty)),
+                    json_escape(&t.lexeme),
+                    t.lineno,
+                    t.col
+                ));
+            }
+            match Parser::new(tokens).parse() {
+                Err(e) => {
+                    diags_json.push(format!("{{\"message\":{},\"line\":0,\"col\":0}}", json_escape(&e)));
+                }
+                Ok(stmts) => {
+                    for s in &stmts {
+                        match s {
+                            ast::Stmt::FunctionStmt {
+                                name,
+                                params,
+                                param_types,
+                                return_type,
+                                ..
+                            } => {
+                                let pstr: Vec<String> = params
+                                    .iter()
+                                    .map(|p| {
+                                        if let Some(t) = param_types.get(p) {
+                                            format!("{}: {}", p, t)
+                                        } else {
+                                            p.clone()
+                                        }
+                                    })
+                                    .collect();
+                                let rstr = return_type
+                                    .as_ref()
+                                    .map(|r| format!(": {}", r))
+                                    .unwrap_or_default();
+                                let sig = format!("fn {}({}){}", name, pstr.join(", "), rstr);
+                                funcs_json.push(format!("{}:{}", json_escape(name), json_escape(&sig)));
+                            }
+                            ast::Stmt::LetStmt {
+                                name,
+                                is_const,
+                                type_ann,
+                                ..
+                            } => {
+                                let kind = if *is_const { "const" } else { "var" };
+                                let tstr = type_ann
+                                    .as_ref()
+                                    .map(|t| format!(": {}", t))
+                                    .unwrap_or_default();
+                                let sig = format!("{} {}{}", kind, name, tstr);
+                                vars_json.push(format!("{}:{}", json_escape(name), json_escape(&sig)));
+                            }
+                            _ => {}
+                        }
+                    }
+                    if let Err(e) = TypeChecker::new().check(&stmts) {
+                        diags_json.push(format!("{{\"message\":{},\"line\":0,\"col\":0}}", json_escape(&e)));
+                    }
+                }
+            }
+        }
+    }
+
+    println!(
+        "{{\"tokens\":[{}],\"diagnostics\":[{}],\"funcs\":{{{}}},\"vars\":{{{}}}}}",
+        tokens_json.join(","),
+        diags_json.join(","),
+        funcs_json.join(","),
+        vars_json.join(",")
+    );
+}
+
+fn main() {
+    let args: Vec<String> = env::args().collect();
+    if args.len() < 2 {
+        run_repl();
+        return;
+    }
+
+    match args[1].as_str() {
+        "--version" | "-V" => {
+            println!("1.0.0");
+            return;
+        }
+        "repl" | "--repl" | "-i" => {
+            run_repl();
+            return;
+        }
+        "lsp" | "--lsp" => {
+            lsp::LspServer::new().run();
+            return;
+        }
+        "--lsp-info" => {
+            let mut src = String::new();
+            if let Err(e) = io::stdin().read_to_string(&mut src) {
+                eprintln!("Failed to read stdin: {}", e);
+                process::exit(2);
+            }
+            run_lsp_info(&src);
+            return;
+        }
+        "--stdin" => {
+            let mut src = String::new();
+            if let Err(e) = io::stdin().read_to_string(&mut src) {
+                eprintln!("Failed to read stdin: {}", e);
+                process::exit(2);
+            }
+            let name = args.get(2).map(|s| s.as_str()).unwrap_or("<string>");
+            let mut vm = VM::new();
+            if let Err(e) = run_source_str(&src, name, &mut vm, false) {
+                eprintln!("{}", e);
+                process::exit(1);
+            }
+            return;
+        }
+        "run" => {
+            let Some(path) = args.get(2) else {
+                eprintln!("Usage: vyom run <file.vyom>");
+                process::exit(1);
+            };
+            run_file_cli(path);
+            return;
+        }
+        path => {
+            run_file_cli(path);
+            return;
+        }
+    }
+}
+
+fn run_file_cli(path: &str) {
+    if !path.to_lowercase().ends_with(".vyom") {
+        eprintln!("Error: Only .vyom files are supported. Received '{}'.", path);
+        process::exit(2);
+    }
+    let src = match fs::read_to_string(path) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("Failed to read '{}': {}", path, e);
+            process::exit(2);
+        }
+    };
+    let mut vm = VM::new();
+    if let Err(e) = run_source_str(&src, path, &mut vm, true) {
+        eprintln!("{}", e);
+        process::exit(3);
+    }
+}
+
