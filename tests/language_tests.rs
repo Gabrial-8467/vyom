@@ -693,3 +693,185 @@ fn test_time_env_conversions_and_debug_cli_commands() {
         assert!(!out.stdout.is_empty());
     }
 }
+
+#[test]
+fn test_private_protected_const_instance_fields_and_stack_trace() {
+    eval(
+        r#"
+        class Account {
+            private var balance = 0;
+            protected var owner = "Anon";
+            const id = 101;
+
+            fn init(owner: string, initial: int) {
+                this.owner = owner;
+                this.balance = initial;
+            }
+            fn deposit(amt: int) {
+                this.balance = this.balance + amt;
+            }
+            fn getBalance(): int {
+                give this.balance;
+            }
+        }
+
+        class Savings extends Account {
+            fn getOwner(): string {
+                give this.owner;
+            }
+        }
+
+        var s = new Savings("Alice", 500);
+        s.deposit(250);
+        assert(s.getBalance() == 750);
+        assert(s.getOwner() == "Alice");
+        assert(s.id == 101);
+        "#,
+    )
+    .unwrap();
+
+    // Private instance field cannot be read from outside
+    assert!(eval(
+        r#"
+        class Secret { private var pin = 1234; }
+        var x = new Secret();
+        show(x.pin);
+        "#,
+    )
+    .unwrap_err()
+    .contains("private"));
+
+    // Protected instance field cannot be written from outside
+    assert!(eval(
+        r#"
+        class Base { protected var tag = "a"; }
+        var b = new Base();
+        b.tag = "b";
+        "#,
+    )
+    .unwrap_err()
+    .contains("protected"));
+
+    // Stack trace on uncaught error via CLI
+    let tmp = std::env::temp_dir().join("vyom_trace_test.vyom");
+    fs::write(
+        &tmp,
+        r#"
+        fn inner() { throw "boom"; }
+        fn outer() { inner(); }
+        outer();
+        "#,
+    )
+    .unwrap();
+    let out = Command::new(vyom_bin())
+        .args(["run", tmp.to_str().unwrap()])
+        .output()
+        .unwrap();
+    let _ = fs::remove_file(&tmp);
+    assert!(!out.status.success());
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("Stack trace:") && err.contains("outer") && err.contains("inner"));
+}
+
+#[test]
+fn test_cross_file_import_type_checking() {
+    let tmp = std::env::temp_dir().join("vyom_tc_import");
+    let _ = fs::remove_dir_all(&tmp);
+    fs::create_dir_all(&tmp).unwrap();
+
+    fs::write(
+        tmp.join("lib.vyom"),
+        "fn typed_add(a: int, b: int): int { give a + b; }\n",
+    )
+    .unwrap();
+
+    let mut tc = TypeChecker::new();
+    tc.base_dir = tmp.clone();
+
+    let ok_stmts = Parser::new(Lexer::new("import \"lib.vyom\";\nvar z: int = typed_add(1, 2);").lex().unwrap())
+        .parse()
+        .unwrap();
+    assert!(tc.check(&ok_stmts).is_ok());
+
+    let mut tc2 = TypeChecker::new();
+    tc2.base_dir = tmp.clone();
+    let bad_stmts = Parser::new(Lexer::new("import \"lib.vyom\";\nvar z: int = typed_add('x', 2);").lex().unwrap())
+        .parse()
+        .unwrap();
+    let err = tc2.check(&bad_stmts).unwrap_err();
+    let _ = fs::remove_dir_all(&tmp);
+    assert!(err.contains("Argument type mismatch"));
+}
+
+#[test]
+fn test_ide_state_editing_diagnostics_format_and_run() {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    use vyom::ide::IdeState;
+
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let tmp_path = std::env::temp_dir().join(format!("vyom_ide_test_{nanos}.vyom"));
+    std::fs::write(&tmp_path, "fn main() {\n    print(\"ok\");\n}\n").unwrap();
+
+    let mut state = IdeState::new(Some(tmp_path.to_str().unwrap()));
+    assert!(state.diagnostic.is_none(), "valid file should have no diagnostic");
+    assert!(!state.dirty);
+
+    // Edit: insert a line with `{` and verify auto-indent on newline
+    state.cursor_row = 1;
+    state.cursor_col = state.lines[1].chars().count();
+    state.insert_newline();
+    for ch in "when (true) {".chars() {
+        state.insert_char(ch);
+    }
+    state.insert_newline();
+    assert!(
+        state.lines[state.cursor_row].starts_with("        "),
+        "expected 8-space auto-indent after `when (true) {{`, got {:?}",
+        state.lines[state.cursor_row]
+    );
+
+    // Close the block and verify formatting + diagnostics
+    for ch in "}".chars() {
+        state.insert_char(ch);
+    }
+    state.format();
+    assert!(
+        state.diagnostic.is_none(),
+        "formatted valid code should have no diagnostic: {:?}",
+        state.diagnostic
+    );
+
+    // Introduce a type error and verify live diagnostic catches it
+    state.lines.insert(1, "let bad: int = \"oops\";".to_string());
+    state.refresh_diagnostics();
+    assert!(state.diagnostic.is_some(), "expected diagnostic for type mismatch");
+
+    // Remove the bad line, save, and clean up
+    state.lines.remove(1);
+    state.save();
+    assert!(!state.dirty);
+    let saved = std::fs::read_to_string(&tmp_path).unwrap();
+    assert!(saved.contains("when (true)"));
+    let _ = std::fs::remove_file(&tmp_path);
+}
+
+#[test]
+fn test_mandatory_semicolon_enforcement() {
+    for src in [
+        "let x = 1",
+        "fn main() { show(1) }",
+        "fn f() { return 1 }",
+        "import \"foo.vyom\"",
+    ] {
+        let tokens = vyom::lexer::Lexer::new(src).lex().unwrap();
+        let res = vyom::parser::Parser::new(tokens).parse();
+        assert!(res.is_err(), "expected missing ';' error for: {src}");
+    }
+    let multi = "let a = 1\nlet b = 2;";
+    let tokens = vyom::lexer::Lexer::new(multi).lex().unwrap();
+    let err = vyom::parser::Parser::new(tokens).parse().unwrap_err();
+    assert!(err.contains("line 1"), "expected error on line 1, got: {err}");
+}

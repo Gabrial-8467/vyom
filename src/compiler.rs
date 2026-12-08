@@ -9,8 +9,9 @@ pub struct ClassBuildSpec {
     pub superclass: Option<String>,
     pub interfaces: Vec<String>,
     pub is_abstract: bool,
-    pub static_fields: Vec<(String, bool, Visibility)>, // (name, is_const, vis)
-    pub methods: Vec<(String, usize, bool, Visibility)>, // (name, code_idx, is_static, vis)
+    pub static_fields: Vec<(String, bool, Visibility)>,   // (name, is_const, vis)
+    pub instance_fields: Vec<(String, bool, Visibility)>, // (name, is_const, vis)
+    pub methods: Vec<(String, usize, bool, Visibility)>,  // (name, code_idx, is_static, vis)
 }
 
 #[derive(Debug, Clone)]
@@ -66,6 +67,7 @@ pub enum Op {
     LoadSuper(String, String), // superclass_name, method_name
     IncLocal(usize),           // in-place i = i + 1
     Import(String),            // import "path.vyom"
+    Line(usize),               // source line marker for debugger
 }
 
 #[derive(Debug, Clone)]
@@ -89,6 +91,7 @@ pub struct Code {
     pub cell_vars: HashSet<String>,
     pub free_vars: HashSet<String>,
     pub param_cells: HashMap<usize, String>,
+    pub local_names: HashMap<usize, String>,
 }
 
 fn collect_pattern_vars(pattern: &Pattern, out: &mut Vec<String>) {
@@ -238,7 +241,7 @@ fn collect_names_stmts(stmts: &[Stmt], out: &mut HashSet<String>) {
                     collect_names_stmts(&m.body, out);
                 }
             }
-            Stmt::BreakStmt | Stmt::ReturnStmt(None) | Stmt::InterfaceStmt { .. } | Stmt::ImportStmt(_) => {}
+            Stmt::BreakStmt | Stmt::ReturnStmt(None) | Stmt::InterfaceStmt { .. } | Stmt::ImportStmt(_) | Stmt::Line(_) => {}
         }
     }
 }
@@ -456,6 +459,7 @@ impl<'a> Compiler<'a> {
             cell_vars: c.cell_vars,
             free_vars: c.free_vars,
             param_cells: c.param_cells,
+            local_names: c.locals.into_iter().map(|(k, v)| (v, k)).collect(),
         })
     }
 
@@ -622,6 +626,7 @@ impl<'a> Compiler<'a> {
             cell_vars: sub.cell_vars,
             free_vars: sub.free_vars,
             param_cells: sub.param_cells,
+            local_names: sub.locals.into_iter().map(|(k, v)| (v, k)).collect(),
         })
     }
 
@@ -773,6 +778,9 @@ impl<'a> Compiler<'a> {
                     }
                 }
             }
+            Stmt::Line(ln) => {
+                self.emit(Op::Line(*ln));
+            }
             Stmt::BreakStmt => {
                 if self.loop_breaks.is_empty() {
                     return Err("'break' used outside of a loop".to_string());
@@ -853,6 +861,7 @@ impl<'a> Compiler<'a> {
                 interfaces,
                 is_abstract,
                 static_fields,
+                instance_fields,
                 methods,
             } => {
                 // Push static field initializers onto the stack in order
@@ -865,6 +874,18 @@ impl<'a> Compiler<'a> {
                         self.emit(Op::LoadConst(nidx));
                     }
                     static_specs.push((f.name.clone(), f.is_const, f.visibility));
+                }
+
+                // Push instance field default initializers onto the stack in order
+                let mut instance_specs = Vec::new();
+                for f in instance_fields {
+                    if let Some(init) = &f.initializer {
+                        self.compile_expr(init)?;
+                    } else {
+                        let nidx = self.add_const(ConstVal::Null);
+                        self.emit(Op::LoadConst(nidx));
+                    }
+                    instance_specs.push((f.name.clone(), f.is_const, f.visibility));
                 }
 
                 let prev_sup = self.current_superclass.clone();
@@ -896,6 +917,7 @@ impl<'a> Compiler<'a> {
                     interfaces: interfaces.clone(),
                     is_abstract: *is_abstract,
                     static_fields: static_specs,
+                    instance_fields: instance_specs,
                     methods: compiled_methods,
                 }));
                 if self.is_module {

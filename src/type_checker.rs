@@ -1,7 +1,9 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 
 use crate::ast::{Expr, Stmt};
-use crate::lexer::LiteralVal;
+use crate::lexer::{Lexer, LiteralVal};
+use crate::parser::Parser;
 
 #[derive(Clone, Debug)]
 struct FnSig {
@@ -17,6 +19,8 @@ pub struct TypeChecker {
     class_methods: HashMap<String, HashMap<String, usize>>,
     abstract_methods: HashMap<String, Vec<String>>,
     current_return_type: Option<String>,
+    pub base_dir: PathBuf,
+    loaded_imports: HashSet<PathBuf>,
 }
 
 impl TypeChecker {
@@ -28,6 +32,8 @@ impl TypeChecker {
             class_methods: HashMap::new(),
             abstract_methods: HashMap::new(),
             current_return_type: None,
+            base_dir: std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
+            loaded_imports: HashSet::new(),
         }
     }
 
@@ -302,6 +308,7 @@ impl TypeChecker {
                 interfaces,
                 is_abstract,
                 static_fields,
+                instance_fields,
                 methods,
             } => {
                 let mut all_methods: HashMap<String, usize> = HashMap::new();
@@ -360,7 +367,7 @@ impl TypeChecker {
                 self.abstract_methods.insert(name.clone(), pending_abstract);
                 self.define(name, name.clone());
 
-                for f in static_fields {
+                for f in static_fields.iter().chain(instance_fields.iter()) {
                     if let Some(init) = &f.initializer {
                         self.infer_expr(init)?;
                     }
@@ -390,7 +397,25 @@ impl TypeChecker {
                     self.current_return_type = prev_ret;
                 }
             }
-            Stmt::BreakStmt | Stmt::ImportStmt(_) => {}
+            Stmt::ImportStmt(rel_path) => {
+                let resolved = self.base_dir.join(rel_path);
+                let canonical = std::fs::canonicalize(&resolved).unwrap_or_else(|_| resolved.clone());
+                if !self.loaded_imports.contains(&canonical) {
+                    self.loaded_imports.insert(canonical.clone());
+                    if let Ok(src) = std::fs::read_to_string(&canonical) {
+                        let tokens = Lexer::new(&src).lex()?;
+                        let stmts = Parser::new(tokens).parse()?;
+                        let prev_dir = self.base_dir.clone();
+                        if let Some(parent) = canonical.parent() {
+                            self.base_dir = parent.to_path_buf();
+                        }
+                        let res = self.check(&stmts);
+                        self.base_dir = prev_dir;
+                        res?;
+                    }
+                }
+            }
+            Stmt::BreakStmt | Stmt::Line(_) => {}
         }
         Ok(())
     }

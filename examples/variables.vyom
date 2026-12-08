@@ -33,4 +33,3 @@ show("Number:", number);
 show("Text:", text);
 show("Boolean:", boolean);
 show("Null:", null_value);
-

@@ -24,7 +24,7 @@ pub enum Value {
     Function(Rc<FuncObj>),
     Class(Rc<ClassObj>),
     Instance(Rc<InstanceObj>),
-    BoundMethod(Rc<InstanceObj>, Rc<FuncObj>),
+    BoundMethod(Rc<InstanceObj>, Rc<FuncObj>, String),
     Builtin(String),
 }
 
@@ -51,9 +51,31 @@ pub struct ClassObj {
     pub methods: HashMap<String, MethodEntry>,
     pub static_methods: HashMap<String, MethodEntry>,
     pub static_fields: RefCell<HashMap<String, StaticField>>,
+    pub instance_fields: Vec<(String, Value, bool, Visibility)>,
 }
 
 impl ClassObj {
+    pub fn find_field_meta(&self, name: &str) -> Option<(Visibility, String, bool)> {
+        for (fname, _, is_const, vis) in &self.instance_fields {
+            if fname == name {
+                return Some((*vis, self.name.clone(), *is_const));
+            }
+        }
+        if let Some(sup) = &self.superclass {
+            return sup.find_field_meta(name);
+        }
+        None
+    }
+
+    pub fn init_instance_fields(&self, map: &mut HashMap<String, Value>) {
+        if let Some(sup) = &self.superclass {
+            sup.init_instance_fields(map);
+        }
+        for (fname, val, _, _) in &self.instance_fields {
+            map.insert(fname.clone(), val.clone());
+        }
+    }
+
     pub fn find_method(&self, name: &str) -> Option<MethodEntry> {
         if let Some(m) = self.methods.get(name) {
             return Some(m.clone());
@@ -110,7 +132,7 @@ impl Value {
             Value::Dict(d) => !d.borrow().is_empty(),
             Value::Set(s) => !s.borrow().is_empty(),
             Value::Array(a) => !a.borrow().is_empty(),
-            Value::Function(_) | Value::Class(_) | Value::Instance(_) | Value::BoundMethod(_, _) | Value::Builtin(_) => true,
+            Value::Function(_) | Value::Class(_) | Value::Instance(_) | Value::BoundMethod(_, _, _) | Value::Builtin(_) => true,
         }
     }
 
@@ -159,7 +181,7 @@ impl Value {
             Value::Function(f) => format!("<fn {}>", f.code.name),
             Value::Class(c) => format!("<class {}>", c.name),
             Value::Instance(i) => format!("<{} instance>", i.class.name),
-            Value::BoundMethod(i, f) => format!("<bound method {}.{}>", i.class.name, f.code.name),
+            Value::BoundMethod(i, f, _) => format!("<bound method {}.{}>", i.class.name, f.code.name),
             Value::Builtin(n) => format!("<builtin {}>", n),
         }
     }
@@ -216,12 +238,29 @@ impl Value {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DebugStepMode {
+    Continue,
+    StepInto,
+    StepOver(usize),
+    StepOut(usize),
+}
+
+pub struct DebugState {
+    pub breakpoints: HashSet<usize>,
+    pub step_mode: DebugStepMode,
+    pub last_paused_line: Option<(usize, usize)>, // (call_depth, line)
+}
+
 pub struct VM {
     pub globals: HashMap<String, Value>,
     stack: Vec<Value>,
-    class_stack: Vec<Rc<ClassObj>>,
+    class_stack: Vec<String>,
     pub base_dir: PathBuf,
     loaded_modules: HashSet<PathBuf>,
+    pub call_stack: Vec<String>,
+    pub last_trace: Vec<String>,
+    pub debug: Option<DebugState>,
 }
 
 impl VM {
@@ -274,6 +313,149 @@ impl VM {
             class_stack: Vec::new(),
             base_dir: std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
             loaded_modules: HashSet::new(),
+            call_stack: Vec::new(),
+            last_trace: Vec::new(),
+            debug: None,
+        }
+    }
+
+    pub fn enable_debug(&mut self, breakpoints: HashSet<usize>, stop_on_entry: bool) {
+        self.debug = Some(DebugState {
+            breakpoints,
+            step_mode: if stop_on_entry {
+                DebugStepMode::StepInto
+            } else {
+                DebugStepMode::Continue
+            },
+            last_paused_line: None,
+        });
+    }
+
+    fn on_debug_line(&mut self, line: usize, code: &Code, locals: &[Value]) -> Result<(), String> {
+        use std::io::{BufRead, Write};
+        let depth = self.call_stack.len();
+        let should_pause = {
+            let Some(dbg) = self.debug.as_ref() else {
+                return Ok(());
+            };
+            if dbg.last_paused_line == Some((depth, line)) {
+                false
+            } else if dbg.breakpoints.contains(&line) {
+                true
+            } else {
+                match dbg.step_mode {
+                    DebugStepMode::Continue => false,
+                    DebugStepMode::StepInto => true,
+                    DebugStepMode::StepOver(target_depth) => depth <= target_depth,
+                    DebugStepMode::StepOut(target_depth) => depth <= target_depth,
+                }
+            }
+        };
+        if !should_pause {
+            return Ok(());
+        }
+
+        let mut locals_json = Vec::new();
+        for (idx, val) in locals.iter().enumerate() {
+            if let Some(name) = code.local_names.get(&idx) {
+                locals_json.push(format!(
+                    "\"{}\":\"{}\"",
+                    json_escape_str(name),
+                    json_escape_str(&val.to_repr())
+                ));
+            }
+        }
+        let mut globals_json = Vec::new();
+        let mut gkeys: Vec<&String> = self.globals.keys().collect();
+        gkeys.sort();
+        for k in gkeys {
+            if let Some(v) = self.globals.get(k) {
+                if !matches!(v, Value::Builtin(_)) {
+                    globals_json.push(format!(
+                        "\"{}\":\"{}\"",
+                        json_escape_str(k),
+                        json_escape_str(&v.to_repr())
+                    ));
+                }
+            }
+        }
+        let stack_json: Vec<String> = self
+            .call_stack
+            .iter()
+            .rev()
+            .map(|f| format!("\"{}\"", json_escape_str(f)))
+            .collect();
+
+        println!(
+            "@@VYOM_DBG@@ {{\"event\":\"paused\",\"line\":{},\"stack\":[{}],\"locals\":{{{}}},\"globals\":{{{}}}}}",
+            line,
+            stack_json.join(","),
+            locals_json.join(","),
+            globals_json.join(",")
+        );
+        let _ = std::io::stdout().flush();
+
+        if let Some(dbg) = self.debug.as_mut() {
+            dbg.last_paused_line = Some((depth, line));
+        }
+
+        let stdin = std::io::stdin();
+        let mut locked = stdin.lock();
+        loop {
+            let mut cmd_line = String::new();
+            match locked.read_line(&mut cmd_line) {
+                Ok(0) => return Err("Debugger terminated".to_string()),
+                Ok(_) => {
+                    let trimmed = cmd_line.trim();
+                    if trimmed.is_empty() {
+                        continue;
+                    }
+                    let parts: Vec<&str> = trimmed.split_whitespace().collect();
+                    match parts[0] {
+                        "c" | "continue" => {
+                            if let Some(dbg) = self.debug.as_mut() {
+                                dbg.step_mode = DebugStepMode::Continue;
+                            }
+                            return Ok(());
+                        }
+                        "n" | "next" => {
+                            if let Some(dbg) = self.debug.as_mut() {
+                                dbg.step_mode = DebugStepMode::StepOver(depth);
+                            }
+                            return Ok(());
+                        }
+                        "s" | "step" => {
+                            if let Some(dbg) = self.debug.as_mut() {
+                                dbg.step_mode = DebugStepMode::StepInto;
+                            }
+                            return Ok(());
+                        }
+                        "o" | "out" => {
+                            if let Some(dbg) = self.debug.as_mut() {
+                                dbg.step_mode = DebugStepMode::StepOut(depth.saturating_sub(1));
+                            }
+                            return Ok(());
+                        }
+                        "b" => {
+                            if let Some(Ok(bp)) = parts.get(1).map(|p| p.parse::<usize>()) {
+                                if let Some(dbg) = self.debug.as_mut() {
+                                    dbg.breakpoints.insert(bp);
+                                }
+                            }
+                        }
+                        "rb" => {
+                            if let Some(Ok(bp)) = parts.get(1).map(|p| p.parse::<usize>()) {
+                                if let Some(dbg) = self.debug.as_mut() {
+                                    dbg.breakpoints.remove(&bp);
+                                }
+                            }
+                        }
+                        "q" | "quit" => return Err("Debugger stopped by user".to_string()),
+                        _ => {}
+                    }
+                }
+                Err(e) => return Err(format!("Debugger stdin error: {e}")),
+            }
         }
     }
 
@@ -281,19 +463,25 @@ impl VM {
         match vis {
             Visibility::Public => Ok(()),
             Visibility::Private => {
-                if self.class_stack.last().map(|c| c.name == owner).unwrap_or(false) {
+                if self.class_stack.last().map(|c| c == owner).unwrap_or(false) {
                     Ok(())
                 } else {
                     Err(format!("Cannot access private member '{}.{}'", owner, member))
                 }
             }
             Visibility::Protected => {
-                if self
-                    .class_stack
-                    .last()
-                    .map(|c| c.is_subclass_of(owner))
-                    .unwrap_or(false)
-                {
+                let allowed = if let Some(cur_name) = self.class_stack.last() {
+                    if cur_name == owner {
+                        true
+                    } else if let Some(Value::Class(cls)) = self.globals.get(cur_name) {
+                        cls.is_subclass_of(owner)
+                    } else {
+                        false
+                    }
+                } else {
+                    false
+                };
+                if allowed {
                     Ok(())
                 } else {
                     Err(format!("Cannot access protected member '{}.{}'", owner, member))
@@ -374,7 +562,7 @@ impl VM {
                     Some(Value::Dict(_)) => "dict",
                     Some(Value::Set(_)) => "set",
                     Some(Value::Array(_)) => "array",
-                    Some(Value::Function(_)) | Some(Value::BoundMethod(_, _)) | Some(Value::Builtin(_)) => "function",
+                    Some(Value::Function(_)) | Some(Value::BoundMethod(_, _, _)) | Some(Value::Builtin(_)) => "function",
                     Some(Value::Class(_)) => "class",
                     Some(Value::Instance(inst)) => return Ok(Value::Str(inst.class.name.clone())),
                 };
@@ -802,6 +990,7 @@ impl VM {
         mut locals: Vec<Value>,
         mut cells: HashMap<String, Rc<RefCell<Value>>>,
     ) -> Result<Value, String> {
+        self.call_stack.push(code.name.clone());
         let mut ip: usize = 0;
         let n = code.instructions.len();
         let mut try_stack: Vec<(usize, usize, usize)> = Vec::new();
@@ -1127,11 +1316,14 @@ impl VM {
                                 self.stack.push(v);
                             }
                             Value::Instance(inst) => {
+                                if let Some((vis, owner, _)) = inst.class.find_field_meta(name) {
+                                    self.check_visibility(vis, &owner, name)?;
+                                }
                                 if let Some(v) = inst.fields.borrow().get(name).cloned() {
                                     self.stack.push(v);
                                 } else if let Some(m) = inst.class.find_method(name) {
                                     self.check_visibility(m.visibility, &m.owner, name)?;
-                                    self.stack.push(Value::BoundMethod(inst.clone(), m.func));
+                                    self.stack.push(Value::BoundMethod(inst.clone(), m.func, m.owner));
                                 } else {
                                     return Err(format!("'{}' instance has no attribute '{}'", inst.class.name, name));
                                 }
@@ -1161,6 +1353,17 @@ impl VM {
                                 d.borrow_mut().insert(name.clone(), val.clone());
                             }
                             Value::Instance(inst) => {
+                                if let Some((vis, owner, is_const)) = inst.class.find_field_meta(name) {
+                                    self.check_visibility(vis, &owner, name)?;
+                                    if is_const && inst.fields.borrow().contains_key(name) {
+                                        // Allow setting inside `init`, block reassignment if already initialized?
+                                        // Actually block reassignment of `const` instance fields from outside `init`
+                                        let in_init = self.call_stack.last().map(|s| s.ends_with(".init")).unwrap_or(false);
+                                        if !in_init {
+                                            return Err(format!("Attempt to assign to constant field '{}.{}'", owner, name));
+                                        }
+                                    }
+                                }
                                 inst.fields.borrow_mut().insert(name.clone(), val.clone());
                             }
                             Value::Class(cls) => {
@@ -1206,11 +1409,11 @@ impl VM {
                         let callee = self.stack.pop().unwrap();
                         let out = match callee {
                             Value::Function(f) => self.call_function(&f, args)?,
-                            Value::BoundMethod(inst, f) => {
+                            Value::BoundMethod(inst, f, owner) => {
                                 let mut full_args = Vec::with_capacity(args.len() + 1);
-                                full_args.push(Value::Instance(inst.clone()));
+                                full_args.push(Value::Instance(inst));
                                 full_args.extend(args);
-                                self.class_stack.push(inst.class.clone());
+                                self.class_stack.push(owner);
                                 let res = self.call_function(&f, full_args);
                                 self.class_stack.pop();
                                 res?
@@ -1219,16 +1422,18 @@ impl VM {
                                 if cls.is_abstract {
                                     return Err(format!("Cannot instantiate abstract class '{}'", cls.name));
                                 }
+                                let mut fields_map = HashMap::new();
+                                cls.init_instance_fields(&mut fields_map);
                                 let inst = Rc::new(InstanceObj {
                                     class: cls.clone(),
-                                    fields: RefCell::new(HashMap::new()),
+                                    fields: RefCell::new(fields_map),
                                 });
                                 if let Some(init_m) = cls.find_method("init") {
                                     self.check_visibility(init_m.visibility, &init_m.owner, "init")?;
                                     let mut full_args = Vec::with_capacity(args.len() + 1);
                                     full_args.push(Value::Instance(inst.clone()));
                                     full_args.extend(args);
-                                    self.class_stack.push(cls.clone());
+                                    self.class_stack.push(init_m.owner.clone());
                                     let res = self.call_function(&init_m.func, full_args);
                                     self.class_stack.pop();
                                     res?;
@@ -1337,6 +1542,11 @@ impl VM {
                             ));
                         }
                     }
+                    Op::Line(ln) => {
+                        if self.debug.is_some() {
+                            self.on_debug_line(*ln, code, &locals)?;
+                        }
+                    }
                     Op::BuildClass(spec) => {
                         let superclass = if let Some(sname) = &spec.superclass {
                             match self.globals.get(sname) {
@@ -1346,6 +1556,14 @@ impl VM {
                         } else {
                             None
                         };
+                        let ni = spec.instance_fields.len();
+                        let istart = self.stack.len() - ni;
+                        let inst_vals: Vec<Value> = self.stack.drain(istart..).collect();
+                        let mut instance_fields = Vec::with_capacity(ni);
+                        for ((fname, is_const, vis), val) in spec.instance_fields.iter().zip(inst_vals.into_iter()) {
+                            instance_fields.push((fname.clone(), val, *is_const, *vis));
+                        }
+
                         let nf = spec.static_fields.len();
                         let start = self.stack.len() - nf;
                         let field_vals: Vec<Value> = self.stack.drain(start..).collect();
@@ -1394,6 +1612,7 @@ impl VM {
                             methods,
                             static_methods,
                             static_fields: RefCell::new(static_fields),
+                            instance_fields,
                         })));
                     }
                     Op::LoadSuper(sup_name, mname) => {
@@ -1408,7 +1627,7 @@ impl VM {
                             return Err(format!("Superclass '{}' has no method '{}'", sup_name, mname));
                         };
                         self.check_visibility(m.visibility, &m.owner, mname)?;
-                        self.stack.push(Value::BoundMethod(inst, m.func));
+                        self.stack.push(Value::BoundMethod(inst, m.func, m.owner));
                     }
                 }
                 Ok(None)
@@ -1418,6 +1637,7 @@ impl VM {
                 Ok(Some(usize::MAX)) => {
                     let res = self.stack.pop().unwrap_or(Value::Null);
                     self.stack.truncate(base_stack_len);
+                    self.call_stack.pop();
                     return Ok(res);
                 }
                 Ok(Some(new_ip)) => ip = new_ip,
@@ -1431,6 +1651,10 @@ impl VM {
                         self.stack.truncate(saved_sp);
                         ip = catch_ip;
                     } else {
+                        if self.last_trace.is_empty() {
+                            self.last_trace = self.call_stack.clone();
+                        }
+                        self.call_stack.pop();
                         self.stack.truncate(base_stack_len);
                         return Err(err);
                     }
@@ -1438,6 +1662,7 @@ impl VM {
             }
         }
 
+        self.call_stack.pop();
         self.stack.truncate(base_stack_len);
         Ok(Value::Null)
     }
@@ -1706,7 +1931,7 @@ fn val_type_name(v: &Value) -> &'static str {
         Value::Dict(_) => "dict",
         Value::Set(_) => "set",
         Value::Array(_) => "array",
-        Value::Function(_) | Value::BoundMethod(_, _) | Value::Builtin(_) => "function",
+        Value::Function(_) | Value::BoundMethod(_, _, _) | Value::Builtin(_) => "function",
         Value::Class(_) => "class",
         Value::Instance(_) => "instance",
     }
@@ -1728,7 +1953,7 @@ fn value_matches_type(val: &Value, expected: &str) -> bool {
             "dict" | "map" | "objectdict" => matches!(val, Value::Dict(_)),
             "set" => matches!(val, Value::Set(_)),
             "array" => matches!(val, Value::Array(_)),
-            "function" | "fn" => matches!(val, Value::Function(_) | Value::BoundMethod(_, _) | Value::Builtin(_)),
+            "function" | "fn" => matches!(val, Value::Function(_) | Value::BoundMethod(_, _, _) | Value::Builtin(_)),
             s if s.starts_with("list[") && s.ends_with(']') => {
                 let inner = &s[5..s.len() - 1];
                 matches!(val, Value::List(l) if l.borrow().iter().all(|v| value_matches_type(v, inner)))

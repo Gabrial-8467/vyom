@@ -108,6 +108,7 @@ pub enum Stmt {
         interfaces: Vec<String>,
         is_abstract: bool,
         static_fields: Vec<ClassField>,
+        instance_fields: Vec<ClassField>,
         methods: Vec<ClassMethod>,
     },
     InterfaceStmt {
@@ -115,6 +116,7 @@ pub enum Stmt {
         methods: Vec<InterfaceMethod>,
     },
     ImportStmt(String),
+    Line(usize),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

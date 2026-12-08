@@ -17,6 +17,7 @@ impl Parser {
     pub fn parse(mut self) -> Result<Vec<Stmt>, String> {
         let mut stmts = Vec::new();
         while !self.is_at_end() {
+            stmts.push(Stmt::Line(self.peek().lineno));
             stmts.push(self.declaration()?);
         }
         Ok(stmts)
@@ -57,6 +58,14 @@ impl Parser {
     fn consume(&mut self, ty: TokenType, msg: &str) -> Result<&Token, String> {
         if self.check(&ty) {
             Ok(self.advance())
+        } else if ty == TokenType::Semi && self.current > 0 {
+            let prev = self.previous();
+            Err(format!(
+                "{} at line {}, col {}",
+                msg,
+                prev.lineno,
+                prev.col + prev.lexeme.chars().count()
+            ))
         } else {
             Err(format!(
                 "{} at line {}, col {}",
@@ -116,7 +125,7 @@ impl Parser {
     fn declaration(&mut self) -> Result<Stmt, String> {
         if self.match_tok(TokenType::Import) {
             let tok = self.consume(TokenType::String, "Expect module path string after 'import'")?.clone();
-            let _ = self.match_tok(TokenType::Semi);
+            self.consume(TokenType::Semi, "Expect ';' after import statement")?;
             let path = match tok.literal {
                 LiteralVal::Str(s) => s,
                 _ => String::new(),
@@ -166,7 +175,7 @@ impl Parser {
             }
             self.consume(TokenType::RParen, "Expect ')' after parameters")?;
             let return_type = self.parse_optional_type_annotation()?;
-            let _ = self.match_tok(TokenType::Semi);
+            self.consume(TokenType::Semi, "Expect ';' after interface method signature")?;
             methods.push(InterfaceMethod {
                 name: mname,
                 params,
@@ -195,6 +204,7 @@ impl Parser {
         }
         self.consume(TokenType::LBrace, "Expect '{' before class body")?;
         let mut static_fields = Vec::new();
+        let mut instance_fields = Vec::new();
         let mut methods = Vec::new();
         while !self.check(&TokenType::RBrace) && !self.is_at_end() {
             let visibility = if self.match_tok(TokenType::Private) {
@@ -209,22 +219,27 @@ impl Parser {
             let is_static = self.match_tok(TokenType::Static);
             let method_abstract = self.match_tok(TokenType::Abstract);
 
-            if is_static && (self.match_tok(TokenType::Var) || self.match_tok(TokenType::Const)) {
+            if self.match_tok(TokenType::Var) || self.match_tok(TokenType::Const) {
                 let is_const = self.previous().ty == TokenType::Const;
-                let fname = self.consume_ident_or_kw("Expect static field name")?;
+                let fname = self.consume_ident_or_kw("Expect field name")?;
                 let _ = self.parse_optional_type_annotation()?;
                 let initializer = if self.match_tok(TokenType::Eq) {
                     Some(self.expression()?)
                 } else {
                     None
                 };
-                let _ = self.match_tok(TokenType::Semi);
-                static_fields.push(ClassField {
+                self.consume(TokenType::Semi, "Expect ';' after class field declaration")?;
+                let field = ClassField {
                     name: fname,
                     initializer,
                     is_const,
                     visibility,
-                });
+                };
+                if is_static {
+                    static_fields.push(field);
+                } else {
+                    instance_fields.push(field);
+                }
                 continue;
             }
 
@@ -251,7 +266,7 @@ impl Parser {
                 if !is_abstract {
                     return Err(format!("Abstract method '{}' in non-abstract class '{}'", mname, name));
                 }
-                let _ = self.match_tok(TokenType::Semi);
+                self.consume(TokenType::Semi, "Expect ';' after abstract method signature")?;
                 Vec::new()
             } else {
                 self.consume(TokenType::LBrace, "Expect '{' before method body")?;
@@ -275,6 +290,7 @@ impl Parser {
             interfaces,
             is_abstract,
             static_fields,
+            instance_fields,
             methods,
         })
     }
@@ -287,7 +303,7 @@ impl Parser {
         } else {
             None
         };
-        let _ = self.match_tok(TokenType::Semi);
+        self.consume(TokenType::Semi, "Expect ';' after variable declaration")?;
         Ok(Stmt::LetStmt {
             name,
             initializer,
@@ -342,21 +358,21 @@ impl Parser {
             return Ok(Stmt::LoopStmt(body));
         }
         if self.match_tok(TokenType::Break) {
-            let _ = self.match_tok(TokenType::Semi);
+            self.consume(TokenType::Semi, "Expect ';' after 'break'")?;
             return Ok(Stmt::BreakStmt);
         }
         if self.match_tok(TokenType::Return) {
-            let val = if !self.check(&TokenType::Semi) && !self.check(&TokenType::RBrace) {
+            let val = if !self.check(&TokenType::Semi) {
                 Some(self.expression()?)
             } else {
                 None
             };
-            let _ = self.match_tok(TokenType::Semi);
+            self.consume(TokenType::Semi, "Expect ';' after return statement")?;
             return Ok(Stmt::ReturnStmt(val));
         }
         if self.match_tok(TokenType::Throw) {
             let val = self.expression()?;
-            let _ = self.match_tok(TokenType::Semi);
+            self.consume(TokenType::Semi, "Expect ';' after throw statement")?;
             return Ok(Stmt::ThrowStmt(val));
         }
         if self.match_tok(TokenType::Try) {
@@ -373,24 +389,25 @@ impl Parser {
                 // Parse as Call(Variable("show"), args)
                 self.current -= 1;
                 let expr = self.expression()?;
-                let _ = self.match_tok(TokenType::Semi);
+                self.consume(TokenType::Semi, "Expect ';' after statement")?;
                 return Ok(Stmt::ExprStmt(expr));
             }
             let expr = self.expression()?;
-            let _ = self.match_tok(TokenType::Semi);
+            self.consume(TokenType::Semi, "Expect ';' after statement")?;
             return Ok(Stmt::PrintStmt(expr));
         }
         if self.match_tok(TokenType::LBrace) {
             return Ok(Stmt::BlockStmt(self.block()?));
         }
         let expr = self.expression()?;
-        let _ = self.match_tok(TokenType::Semi);
+        self.consume(TokenType::Semi, "Expect ';' after expression")?;
         Ok(Stmt::ExprStmt(expr))
     }
 
     fn block(&mut self) -> Result<Vec<Stmt>, String> {
         let mut stmts = Vec::new();
         while !self.check(&TokenType::RBrace) && !self.is_at_end() {
+            stmts.push(Stmt::Line(self.peek().lineno));
             stmts.push(self.declaration()?);
         }
         self.consume(TokenType::RBrace, "Expect '}' after block")?;
@@ -479,7 +496,7 @@ impl Parser {
                 self.block()?
             } else {
                 let expr = self.expression()?;
-                let _ = self.match_tok(TokenType::Semi);
+                self.consume(TokenType::Semi, "Expect ';' after case expression")?;
                 vec![Stmt::ExprStmt(expr)]
             };
             arms.push(CaseArm {

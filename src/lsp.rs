@@ -119,6 +119,10 @@ impl LspServer {
     }
 
     pub fn analyze_content(&self, content: &str) -> Vec<(usize, usize, String)> {
+        self.analyze_content_with_uri(content, None)
+    }
+
+    pub fn analyze_content_with_uri(&self, content: &str, uri: Option<&str>) -> Vec<(usize, usize, String)> {
         let mut diags = Vec::new();
         let tokens = match Lexer::new(content).lex() {
             Ok(t) => t,
@@ -135,7 +139,15 @@ impl LspServer {
                 return diags;
             }
         };
-        if let Err(e) = TypeChecker::new().check(&ast) {
+        let mut tc = TypeChecker::new();
+        if let Some(u) = uri {
+            if let Some(path_str) = u.strip_prefix("file://") {
+                if let Some(parent) = std::path::Path::new(path_str).parent() {
+                    tc.base_dir = parent.to_path_buf();
+                }
+            }
+        }
+        if let Err(e) = tc.check(&ast) {
             diags.push((0, 0, e));
         }
         diags
@@ -346,8 +358,16 @@ impl LspServer {
     }
 
     pub fn handle_message(&mut self, msg: &str) -> Option<String> {
-        let method = extract_json_str(msg, "method").unwrap_or_default();
-        let id_raw = extract_json_id(msg);
+        let root = parse_json(msg).ok()?;
+        let method = root.get_str("method").unwrap_or_default();
+        let id_raw = root.get_id_json();
+        let params = root.get("params");
+
+        let get_uri = || -> Option<String> {
+            params
+                .and_then(|p| p.get("textDocument"))
+                .and_then(|td| td.get_str("uri"))
+        };
 
         match method.as_str() {
             "initialize" => {
@@ -358,26 +378,33 @@ impl LspServer {
                 ))
             }
             "textDocument/didOpen" => {
-                if let (Some(uri), Some(text)) = (extract_json_str(msg, "uri"), extract_json_str(msg, "text")) {
-                    let diags = self.analyze_content(&text);
+                let td = params.and_then(|p| p.get("textDocument"));
+                if let (Some(uri), Some(text)) = (td.and_then(|t| t.get_str("uri")), td.and_then(|t| t.get_str("text"))) {
+                    let diags = self.analyze_content_with_uri(&text, Some(&uri));
                     self.documents.insert(uri.clone(), text);
                     return Some(diagnostics_notification(&uri, &diags));
                 }
                 None
             }
             "textDocument/didChange" | "textDocument/didSave" => {
-                if let Some(uri) = extract_json_str(msg, "uri") {
-                    if let Some(text) = extract_json_str(msg, "text") {
+                if let Some(uri) = get_uri() {
+                    if let Some(changes) = params.and_then(|p| p.get("contentChanges")).and_then(|c| c.as_arr()) {
+                        for ch in changes {
+                            if let Some(t) = ch.get_str("text") {
+                                self.documents.insert(uri.clone(), t);
+                            }
+                        }
+                    } else if let Some(text) = params.and_then(|p| p.get_str("text")) {
                         self.documents.insert(uri.clone(), text);
                     }
                     let text = self.documents.get(&uri).cloned().unwrap_or_default();
-                    let diags = self.analyze_content(&text);
+                    let diags = self.analyze_content_with_uri(&text, Some(&uri));
                     return Some(diagnostics_notification(&uri, &diags));
                 }
                 None
             }
             "textDocument/didClose" => {
-                if let Some(uri) = extract_json_str(msg, "uri") {
+                if let Some(uri) = get_uri() {
                     self.documents.remove(&uri);
                     return Some(diagnostics_notification(&uri, &[]));
                 }
@@ -385,7 +412,7 @@ impl LspServer {
             }
             "textDocument/completion" => {
                 let id = id_raw.unwrap_or_else(|| "1".to_string());
-                let uri = extract_json_str(msg, "uri").unwrap_or_default();
+                let uri = get_uri().unwrap_or_default();
                 let content = self.documents.get(&uri).cloned().unwrap_or_default();
                 Some(format!(
                     "{{\"jsonrpc\":\"2.0\",\"id\":{},\"result\":{}}}",
@@ -395,9 +422,10 @@ impl LspServer {
             }
             "textDocument/hover" => {
                 let id = id_raw.unwrap_or_else(|| "1".to_string());
-                let uri = extract_json_str(msg, "uri").unwrap_or_default();
-                let line = extract_json_usize(msg, "line").unwrap_or(0);
-                let ch = extract_json_usize(msg, "character").unwrap_or(0);
+                let uri = get_uri().unwrap_or_default();
+                let pos = params.and_then(|p| p.get("position"));
+                let line = pos.and_then(|p| p.get_usize("line")).unwrap_or(0);
+                let ch = pos.and_then(|p| p.get_usize("character")).unwrap_or(0);
                 let content = self.documents.get(&uri).cloned().unwrap_or_default();
                 Some(format!(
                     "{{\"jsonrpc\":\"2.0\",\"id\":{},\"result\":{}}}",
@@ -407,7 +435,7 @@ impl LspServer {
             }
             "textDocument/semanticTokens/full" => {
                 let id = id_raw.unwrap_or_else(|| "1".to_string());
-                let uri = extract_json_str(msg, "uri").unwrap_or_default();
+                let uri = get_uri().unwrap_or_default();
                 let content = self.documents.get(&uri).cloned().unwrap_or_default();
                 let toks: Vec<String> = self.semantic_tokens(&content).into_iter().map(|n| n.to_string()).collect();
                 Some(format!(
@@ -418,7 +446,7 @@ impl LspServer {
             }
             "textDocument/formatting" => {
                 let id = id_raw.unwrap_or_else(|| "1".to_string());
-                let uri = extract_json_str(msg, "uri").unwrap_or_default();
+                let uri = get_uri().unwrap_or_default();
                 let content = self.documents.get(&uri).cloned().unwrap_or_default();
                 let formatted = crate::fmt::format_source(&content);
                 let line_count = content.lines().count() + 1;
@@ -431,9 +459,10 @@ impl LspServer {
             }
             "textDocument/definition" => {
                 let id = id_raw.unwrap_or_else(|| "1".to_string());
-                let uri = extract_json_str(msg, "uri").unwrap_or_default();
-                let line = extract_json_usize(msg, "line").unwrap_or(0);
-                let ch = extract_json_usize(msg, "character").unwrap_or(0);
+                let uri = get_uri().unwrap_or_default();
+                let pos = params.and_then(|p| p.get("position"));
+                let line = pos.and_then(|p| p.get_usize("line")).unwrap_or(0);
+                let ch = pos.and_then(|p| p.get_usize("character")).unwrap_or(0);
                 let content = self.documents.get(&uri).cloned().unwrap_or_default();
                 let word = word_at(&content, line, ch);
                 let locs = self.extract_symbol_locations(&content);
@@ -453,7 +482,7 @@ impl LspServer {
             }
             "textDocument/documentSymbol" => {
                 let id = id_raw.unwrap_or_else(|| "1".to_string());
-                let uri = extract_json_str(msg, "uri").unwrap_or_default();
+                let uri = get_uri().unwrap_or_default();
                 let content = self.documents.get(&uri).cloned().unwrap_or_default();
                 let syms: Vec<String> = self
                     .extract_symbol_locations(&content)
@@ -583,50 +612,177 @@ fn word_at(content: &str, line: usize, character: usize) -> String {
     chars[start..end].iter().collect()
 }
 
-fn extract_json_str(json: &str, key: &str) -> Option<String> {
-    let pat = format!("\"{}\"", key);
-    let pos = json.find(&pat)?;
-    let rest = json[pos + pat.len()..].trim_start();
-    let rest = rest.strip_prefix(':')?.trim_start();
-    if !rest.starts_with('"') {
-        return None;
-    }
-    let mut out = String::new();
-    let mut chars = rest[1..].chars();
-    while let Some(ch) = chars.next() {
-        if ch == '\\' {
-            match chars.next()? {
-                'n' => out.push('\n'),
-                'r' => out.push('\r'),
-                't' => out.push('\t'),
-                '"' => out.push('"'),
-                '\\' => out.push('\\'),
-                other => out.push(other),
-            }
-        } else if ch == '"' {
-            return Some(out);
-        } else {
-            out.push(ch);
+#[derive(Debug, Clone)]
+enum JsonVal {
+    Null,
+    Bool(#[allow(dead_code)] bool),
+    Num(f64),
+    Str(String),
+    Arr(Vec<JsonVal>),
+    Obj(HashMap<String, JsonVal>),
+}
+
+impl JsonVal {
+    fn get(&self, key: &str) -> Option<&JsonVal> {
+        match self {
+            JsonVal::Obj(m) => m.get(key),
+            _ => None,
         }
     }
-    None
-}
-
-fn extract_json_id(json: &str) -> Option<String> {
-    let pos = json.find("\"id\"")?;
-    let rest = json[pos + 4..].trim_start().strip_prefix(':')?.trim_start();
-    if rest.starts_with('"') {
-        extract_json_str(json, "id").map(|s| json_escape(&s))
-    } else {
-        let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
-        if digits.is_empty() { None } else { Some(digits) }
+    fn get_str(&self, key: &str) -> Option<String> {
+        match self.get(key) {
+            Some(JsonVal::Str(s)) => Some(s.clone()),
+            _ => None,
+        }
+    }
+    fn get_usize(&self, key: &str) -> Option<usize> {
+        match self.get(key) {
+            Some(JsonVal::Num(n)) if *n >= 0.0 => Some(*n as usize),
+            _ => None,
+        }
+    }
+    fn as_arr(&self) -> Option<&[JsonVal]> {
+        match self {
+            JsonVal::Arr(a) => Some(a),
+            _ => None,
+        }
+    }
+    fn get_id_json(&self) -> Option<String> {
+        match self.get("id") {
+            Some(JsonVal::Num(n)) => Some((*n as i64).to_string()),
+            Some(JsonVal::Str(s)) => Some(json_escape(s)),
+            _ => None,
+        }
     }
 }
 
-fn extract_json_usize(json: &str, key: &str) -> Option<usize> {
-    let pat = format!("\"{}\"", key);
-    let pos = json.find(&pat)?;
-    let rest = json[pos + pat.len()..].trim_start().strip_prefix(':')?.trim_start();
-    let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
-    digits.parse().ok()
+fn parse_json(s: &str) -> Result<JsonVal, ()> {
+    let chars: Vec<char> = s.chars().collect();
+    let mut pos = 0usize;
+    fn skip(c: &[char], p: &mut usize) {
+        while *p < c.len() && c[*p].is_whitespace() {
+            *p += 1;
+        }
+    }
+    fn p_str(c: &[char], p: &mut usize) -> Result<String, ()> {
+        if *p >= c.len() || c[*p] != '"' {
+            return Err(());
+        }
+        *p += 1;
+        let mut out = String::new();
+        while *p < c.len() {
+            let ch = c[*p];
+            *p += 1;
+            if ch == '"' {
+                return Ok(out);
+            }
+            if ch == '\\' {
+                if *p >= c.len() {
+                    return Err(());
+                }
+                let esc = c[*p];
+                *p += 1;
+                match esc {
+                    '"' => out.push('"'),
+                    '\\' => out.push('\\'),
+                    '/' => out.push('/'),
+                    'n' => out.push('\n'),
+                    'r' => out.push('\r'),
+                    't' => out.push('\t'),
+                    o => out.push(o),
+                }
+            } else {
+                out.push(ch);
+            }
+        }
+        Err(())
+    }
+    fn p_val(c: &[char], p: &mut usize) -> Result<JsonVal, ()> {
+        skip(c, p);
+        if *p >= c.len() {
+            return Err(());
+        }
+        match c[*p] {
+            '"' => Ok(JsonVal::Str(p_str(c, p)?)),
+            '{' => {
+                *p += 1;
+                skip(c, p);
+                let mut m = HashMap::new();
+                if *p < c.len() && c[*p] == '}' {
+                    *p += 1;
+                    return Ok(JsonVal::Obj(m));
+                }
+                loop {
+                    skip(c, p);
+                    let k = p_str(c, p)?;
+                    skip(c, p);
+                    if *p >= c.len() || c[*p] != ':' {
+                        return Err(());
+                    }
+                    *p += 1;
+                    let v = p_val(c, p)?;
+                    m.insert(k, v);
+                    skip(c, p);
+                    if *p < c.len() && c[*p] == ',' {
+                        *p += 1;
+                        continue;
+                    }
+                    if *p < c.len() && c[*p] == '}' {
+                        *p += 1;
+                        break;
+                    }
+                    return Err(());
+                }
+                Ok(JsonVal::Obj(m))
+            }
+            '[' => {
+                *p += 1;
+                skip(c, p);
+                let mut a = Vec::new();
+                if *p < c.len() && c[*p] == ']' {
+                    *p += 1;
+                    return Ok(JsonVal::Arr(a));
+                }
+                loop {
+                    a.push(p_val(c, p)?);
+                    skip(c, p);
+                    if *p < c.len() && c[*p] == ',' {
+                        *p += 1;
+                        continue;
+                    }
+                    if *p < c.len() && c[*p] == ']' {
+                        *p += 1;
+                        break;
+                    }
+                    return Err(());
+                }
+                Ok(JsonVal::Arr(a))
+            }
+            't' if c[*p..].starts_with(&['t', 'r', 'u', 'e']) => {
+                *p += 4;
+                Ok(JsonVal::Bool(true))
+            }
+            'f' if c[*p..].starts_with(&['f', 'a', 'l', 's', 'e']) => {
+                *p += 5;
+                Ok(JsonVal::Bool(false))
+            }
+            'n' if c[*p..].starts_with(&['n', 'u', 'l', 'l']) => {
+                *p += 4;
+                Ok(JsonVal::Null)
+            }
+            ch if ch == '-' || ch.is_ascii_digit() => {
+                let start = *p;
+                if c[*p] == '-' {
+                    *p += 1;
+                }
+                while *p < c.len() && (c[*p].is_ascii_digit() || c[*p] == '.') {
+                    *p += 1;
+                }
+                let s: String = c[start..*p].iter().collect();
+                s.parse::<f64>().map(JsonVal::Num).map_err(|_| ())
+            }
+            _ => Err(()),
+        }
+    }
+    p_val(&chars, &mut pos)
 }

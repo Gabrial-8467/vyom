@@ -1,7 +1,9 @@
 pub mod ast;
 pub mod compiler;
 pub mod fmt;
+pub mod ide;
 pub mod lexer;
+pub mod line_editor;
 pub mod lsp;
 pub mod parser;
 pub mod type_checker;
