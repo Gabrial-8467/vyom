@@ -114,6 +114,15 @@ impl Parser {
     }
 
     fn declaration(&mut self) -> Result<Stmt, String> {
+        if self.match_tok(TokenType::Import) {
+            let tok = self.consume(TokenType::String, "Expect module path string after 'import'")?.clone();
+            let _ = self.match_tok(TokenType::Semi);
+            let path = match tok.literal {
+                LiteralVal::Str(s) => s,
+                _ => String::new(),
+            };
+            return Ok(Stmt::ImportStmt(path));
+        }
         if self.match_tok(TokenType::Interface) {
             return self.interface_decl();
         }

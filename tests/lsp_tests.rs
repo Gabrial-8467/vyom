@@ -52,6 +52,27 @@ fn test_lsp_diagnostics_and_features() {
         .unwrap();
     assert!(sem.contains("\"data\":["));
 
+    let fmt = srv
+        .handle_message(
+            r#"{"jsonrpc":"2.0","id":5,"method":"textDocument/formatting","params":{"textDocument":{"uri":"test://a.vyom"}}}"#,
+        )
+        .unwrap();
+    assert!(fmt.contains("newText"));
+
+    let def = srv
+        .handle_message(
+            r#"{"jsonrpc":"2.0","id":6,"method":"textDocument/definition","params":{"textDocument":{"uri":"test://a.vyom"},"position":{"line":1,"character":6}}}"#,
+        )
+        .unwrap();
+    assert!(def.contains("\"line\":0"));
+
+    let syms = srv
+        .handle_message(
+            r#"{"jsonrpc":"2.0","id":7,"method":"textDocument/documentSymbol","params":{"textDocument":{"uri":"test://a.vyom"}}}"#,
+        )
+        .unwrap();
+    assert!(syms.contains("\"name\":\"add\""));
+
     let bad = srv.analyze_content("var x: int = 'bad';");
     assert_eq!(bad.len(), 1);
     assert!(bad[0].2.contains("Type mismatch"));

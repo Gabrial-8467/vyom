@@ -34,6 +34,14 @@ cd vyom
 # Build optimized release binary
 cargo build --release
 
+# Install via Installer:
+# - Linux / macOS:
+./installer/install.sh
+# - Windows (builds dist/vyom-setup-x64.exe using Inno Setup 6):
+#   powershell -ExecutionPolicy Bypass -File .\scripts\build_setup.ps1
+# - Or install directly via Cargo:
+cargo install --path .
+
 # Run a Vyom program
 ./target/release/vyom run examples/hello.vyom
 # or directly:

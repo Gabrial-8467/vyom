@@ -1,10 +1,13 @@
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 use std::rc::Rc;
 
 use crate::ast::{Pattern, Visibility};
-use crate::compiler::{Code, ConstVal, Op};
-use crate::lexer::LiteralVal;
+use crate::compiler::{Code, Compiler, ConstVal, Op};
+use crate::lexer::{Lexer, LiteralVal};
+use crate::parser::Parser;
+use crate::type_checker::TypeChecker;
 
 #[derive(Clone, Debug)]
 pub enum Value {
@@ -217,6 +220,8 @@ pub struct VM {
     pub globals: HashMap<String, Value>,
     stack: Vec<Value>,
     class_stack: Vec<Rc<ClassObj>>,
+    pub base_dir: PathBuf,
+    loaded_modules: HashSet<PathBuf>,
 }
 
 impl VM {
@@ -238,6 +243,28 @@ impl VM {
             "regexSearch",
             "regexFindAll",
             "regexMatchDict",
+            "abs",
+            "min",
+            "max",
+            "pow",
+            "sqrt",
+            "floor",
+            "ceil",
+            "split",
+            "join",
+            "trim",
+            "push",
+            "pop",
+            "keys",
+            "values",
+            "jsonParse",
+            "jsonStringify",
+            "time",
+            "sleep",
+            "input",
+            "env",
+            "toInt",
+            "toFloat",
         ] {
             globals.insert(name.to_string(), Value::Builtin(name.to_string()));
         }
@@ -245,6 +272,8 @@ impl VM {
             globals,
             stack: Vec::with_capacity(1024),
             class_stack: Vec::new(),
+            base_dir: std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
+            loaded_modules: HashSet::new(),
         }
     }
 
@@ -453,6 +482,207 @@ impl VM {
                     Ok(Value::Null)
                 }
             }
+            "range" => {
+                let (start, stop, step) = match args.len() {
+                    1 => match args[0] {
+                        Value::Int(e) => (0, e, 1),
+                        _ => return Err("range() expects int".to_string()),
+                    },
+                    2 => match (&args[0], &args[1]) {
+                        (Value::Int(s), Value::Int(e)) => (*s, *e, 1),
+                        _ => return Err("range() expects ints".to_string()),
+                    },
+                    3 => match (&args[0], &args[1], &args[2]) {
+                        (Value::Int(s), Value::Int(e), Value::Int(st)) => (*s, *e, *st),
+                        _ => return Err("range() expects ints".to_string()),
+                    },
+                    _ => return Err("range() takes 1 to 3 arguments".to_string()),
+                };
+                if step == 0 {
+                    return Err("range() step must not be zero".to_string());
+                }
+                let mut out = Vec::new();
+                let mut cur = start;
+                while (step > 0 && cur < stop) || (step < 0 && cur > stop) {
+                    out.push(Value::Int(cur));
+                    cur += step;
+                }
+                Ok(Value::List(Rc::new(RefCell::new(out))))
+            }
+            "abs" => match args.first() {
+                Some(Value::Int(i)) => Ok(Value::Int(i.abs())),
+                Some(Value::Float(f)) => Ok(Value::Float(f.abs())),
+                _ => Err("abs() expects a number".to_string()),
+            },
+            "sqrt" => match args.first() {
+                Some(Value::Int(i)) if *i >= 0 => Ok(Value::Float((*i as f64).sqrt())),
+                Some(Value::Float(f)) if *f >= 0.0 => Ok(Value::Float(f.sqrt())),
+                _ => Err("sqrt() expects a non-negative number".to_string()),
+            },
+            "floor" => match args.first() {
+                Some(Value::Int(i)) => Ok(Value::Int(*i)),
+                Some(Value::Float(f)) => Ok(Value::Int(f.floor() as i64)),
+                _ => Err("floor() expects a number".to_string()),
+            },
+            "ceil" => match args.first() {
+                Some(Value::Int(i)) => Ok(Value::Int(*i)),
+                Some(Value::Float(f)) => Ok(Value::Int(f.ceil() as i64)),
+                _ => Err("ceil() expects a number".to_string()),
+            },
+            "pow" => match (args.first(), args.get(1)) {
+                (Some(Value::Int(a)), Some(Value::Int(b))) if *b >= 0 => {
+                    Ok(Value::Int(a.pow(*b as u32)))
+                }
+                (Some(a), Some(b)) => {
+                    let fa = match a {
+                        Value::Int(i) => *i as f64,
+                        Value::Float(f) => *f,
+                        _ => return Err("pow() expects numbers".to_string()),
+                    };
+                    let fb = match b {
+                        Value::Int(i) => *i as f64,
+                        Value::Float(f) => *f,
+                        _ => return Err("pow() expects numbers".to_string()),
+                    };
+                    Ok(Value::Float(fa.powf(fb)))
+                }
+                _ => Err("pow() expects 2 numeric arguments".to_string()),
+            },
+            "min" | "max" => {
+                if args.is_empty() {
+                    return Err(format!("{}() requires at least 1 argument", name));
+                }
+                let is_min = name == "min";
+                let mut best = args[0].clone();
+                for v in &args[1..] {
+                    let (fb, fv) = match (&best, v) {
+                        (Value::Int(a), Value::Int(b)) => (*a as f64, *b as f64),
+                        (Value::Float(a), Value::Float(b)) => (*a, *b),
+                        (Value::Int(a), Value::Float(b)) => (*a as f64, *b),
+                        (Value::Float(a), Value::Int(b)) => (*a, *b as f64),
+                        _ => return Err(format!("{}() expects numbers", name)),
+                    };
+                    if (is_min && fv < fb) || (!is_min && fv > fb) {
+                        best = v.clone();
+                    }
+                }
+                Ok(best)
+            }
+            "split" => match (args.first(), args.get(1)) {
+                (Some(Value::Str(s)), Some(Value::Str(sep))) => {
+                    let parts: Vec<Value> = if sep.is_empty() {
+                        s.chars().map(|c| Value::Str(c.to_string())).collect()
+                    } else {
+                        s.split(sep.as_str()).map(|p| Value::Str(p.to_string())).collect()
+                    };
+                    Ok(Value::List(Rc::new(RefCell::new(parts))))
+                }
+                _ => Err("split(str, sep) expects 2 strings".to_string()),
+            },
+            "join" => match (args.first(), args.get(1)) {
+                (Some(Value::List(l)), Some(Value::Str(sep))) => {
+                    let parts: Vec<String> = l.borrow().iter().map(|v| v.to_display()).collect();
+                    Ok(Value::Str(parts.join(sep)))
+                }
+                _ => Err("join(list, sep) expects a list and string".to_string()),
+            },
+            "trim" => match args.first() {
+                Some(Value::Str(s)) => Ok(Value::Str(s.trim().to_string())),
+                _ => Err("trim() expects a string".to_string()),
+            },
+            "push" => match (args.first(), args.get(1)) {
+                (Some(Value::List(l)), Some(val)) => {
+                    l.borrow_mut().push(val.clone());
+                    Ok(Value::Int(l.borrow().len() as i64))
+                }
+                _ => Err("push(list, val) expects a list and value".to_string()),
+            },
+            "pop" => match args.first() {
+                Some(Value::List(l)) => Ok(l.borrow_mut().pop().unwrap_or(Value::Null)),
+                _ => Err("pop(list) expects a list".to_string()),
+            },
+            "keys" => match args.first() {
+                Some(Value::Dict(d)) => {
+                    let ks: Vec<Value> = d.borrow().keys().map(|k| Value::Str(k.clone())).collect();
+                    Ok(Value::List(Rc::new(RefCell::new(ks))))
+                }
+                _ => Err("keys(dict) expects a dictionary".to_string()),
+            },
+            "values" => match args.first() {
+                Some(Value::Dict(d)) => {
+                    let vs: Vec<Value> = d.borrow().values().cloned().collect();
+                    Ok(Value::List(Rc::new(RefCell::new(vs))))
+                }
+                _ => Err("values(dict) expects a dictionary".to_string()),
+            },
+            "jsonStringify" => {
+                let v = args.first().unwrap_or(&Value::Null);
+                Ok(Value::Str(value_to_json(v)))
+            }
+            "jsonParse" => {
+                let s = match args.first() {
+                    Some(Value::Str(s)) => s,
+                    _ => return Err("jsonParse(str) expects a string".to_string()),
+                };
+                parse_json_value(s)
+            }
+            "time" => {
+                let secs = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_secs_f64())
+                    .unwrap_or(0.0);
+                Ok(Value::Float(secs))
+            }
+            "sleep" => {
+                let ms = match args.first() {
+                    Some(Value::Int(i)) if *i >= 0 => *i as u64,
+                    Some(Value::Float(f)) if *f >= 0.0 => *f as u64,
+                    _ => return Err("sleep(ms) expects a non-negative number".to_string()),
+                };
+                std::thread::sleep(std::time::Duration::from_millis(ms));
+                Ok(Value::Null)
+            }
+            "input" => {
+                use std::io::Write;
+                if let Some(prompt) = args.first() {
+                    print!("{}", prompt.to_display());
+                    let _ = std::io::stdout().flush();
+                }
+                let mut line = String::new();
+                std::io::stdin()
+                    .read_line(&mut line)
+                    .map_err(|e| e.to_string())?;
+                Ok(Value::Str(line.trim_end_matches(&['\r', '\n'][..]).to_string()))
+            }
+            "env" => {
+                let key = args
+                    .first()
+                    .map(|v| v.to_display())
+                    .ok_or_else(|| "env(name) expects a variable name".to_string())?;
+                Ok(std::env::var(&key).map(Value::Str).unwrap_or(Value::Null))
+            }
+            "toInt" => match args.first() {
+                Some(Value::Int(i)) => Ok(Value::Int(*i)),
+                Some(Value::Float(f)) => Ok(Value::Int(*f as i64)),
+                Some(Value::Bool(b)) => Ok(Value::Int(if *b { 1 } else { 0 })),
+                Some(Value::Str(s)) => s
+                    .trim()
+                    .parse::<i64>()
+                    .map(Value::Int)
+                    .map_err(|_| format!("Cannot convert '{}' to int", s)),
+                _ => Err("toInt() unsupported type".to_string()),
+            },
+            "toFloat" => match args.first() {
+                Some(Value::Float(f)) => Ok(Value::Float(*f)),
+                Some(Value::Int(i)) => Ok(Value::Float(*i as f64)),
+                Some(Value::Bool(b)) => Ok(Value::Float(if *b { 1.0 } else { 0.0 })),
+                Some(Value::Str(s)) => s
+                    .trim()
+                    .parse::<f64>()
+                    .map(Value::Float)
+                    .map_err(|_| format!("Cannot convert '{}' to float", s)),
+                _ => Err("toFloat() unsupported type".to_string()),
+            },
             _ => Err(format!("Unknown builtin '{}'", name)),
         }
     }
@@ -690,8 +920,30 @@ impl VM {
                         let b = self.stack.pop().unwrap();
                         let a = self.stack.pop().unwrap();
                         let res = match (a, b) {
-                            (Value::Int(x), Value::Int(y)) => Value::Int(x % y),
-                            (Value::Float(x), Value::Float(y)) => Value::Float(x % y),
+                            (Value::Int(x), Value::Int(y)) => {
+                                if y == 0 {
+                                    return Err("modulo by zero".to_string());
+                                }
+                                Value::Int(x % y)
+                            }
+                            (Value::Float(x), Value::Float(y)) => {
+                                if y == 0.0 {
+                                    return Err("modulo by zero".to_string());
+                                }
+                                Value::Float(x % y)
+                            }
+                            (Value::Int(x), Value::Float(y)) => {
+                                if y == 0.0 {
+                                    return Err("modulo by zero".to_string());
+                                }
+                                Value::Float((x as f64) % y)
+                            }
+                            (Value::Float(x), Value::Int(y)) => {
+                                if y == 0 {
+                                    return Err("modulo by zero".to_string());
+                                }
+                                Value::Float(x % (y as f64))
+                            }
                             _ => return Err("Unsupported '%' operands".to_string()),
                         };
                         self.stack.push(res);
@@ -806,13 +1058,31 @@ impl VM {
                         let base = self.stack.pop().unwrap();
                         let res = match (base, idx) {
                             (Value::List(l), Value::Int(i)) => {
-                                l.borrow().get(i as usize).cloned().unwrap_or(Value::Null)
+                                let b = l.borrow();
+                                if i < 0 || (i as usize) >= b.len() {
+                                    return Err(format!("List index {} out of bounds (len {})", i, b.len()));
+                                }
+                                b[i as usize].clone()
                             }
                             (Value::Tuple(t), Value::Int(i)) => {
-                                t.get(i as usize).cloned().unwrap_or(Value::Null)
+                                if i < 0 || (i as usize) >= t.len() {
+                                    return Err(format!("Tuple index {} out of bounds (len {})", i, t.len()));
+                                }
+                                t[i as usize].clone()
                             }
                             (Value::Array(a), Value::Int(i)) => {
-                                a.borrow().get(i as usize).cloned().unwrap_or(Value::Null)
+                                let b = a.borrow();
+                                if i < 0 || (i as usize) >= b.len() {
+                                    return Err(format!("Array index {} out of bounds (len {})", i, b.len()));
+                                }
+                                b[i as usize].clone()
+                            }
+                            (Value::Str(s), Value::Int(i)) => {
+                                let chars: Vec<char> = s.chars().collect();
+                                if i < 0 || (i as usize) >= chars.len() {
+                                    return Err(format!("String index {} out of bounds (len {})", i, chars.len()));
+                                }
+                                Value::Str(chars[i as usize].to_string())
                             }
                             (Value::Dict(d), k) => {
                                 let ks = k.key_string()?;
@@ -828,10 +1098,18 @@ impl VM {
                         let base = self.stack.pop().unwrap();
                         match (base, idx) {
                             (Value::List(l), Value::Int(i)) => {
-                                l.borrow_mut()[i as usize] = val.clone();
+                                let mut b = l.borrow_mut();
+                                if i < 0 || (i as usize) >= b.len() {
+                                    return Err(format!("List index {} out of bounds (len {})", i, b.len()));
+                                }
+                                b[i as usize] = val.clone();
                             }
                             (Value::Array(a), Value::Int(i)) => {
-                                a.borrow_mut()[i as usize] = val.clone();
+                                let mut b = a.borrow_mut();
+                                if i < 0 || (i as usize) >= b.len() {
+                                    return Err(format!("Array index {} out of bounds (len {})", i, b.len()));
+                                }
+                                b[i as usize] = val.clone();
                             }
                             (Value::Dict(d), k) => {
                                 let ks = k.key_string()?;
@@ -997,14 +1275,43 @@ impl VM {
                         }
                     }
                     Op::ForStep(cur_idx, step_idx) => {
-                        let next = match (&locals[*cur_idx], &locals[*step_idx]) {
-                            (Value::Int(c), Value::Int(s)) => Value::Int(c + s),
-                            (Value::Float(c), Value::Float(s)) => Value::Float(c + s),
-                            (Value::Int(c), Value::Float(s)) => Value::Float((*c as f64) + s),
-                            (Value::Float(c), Value::Int(s)) => Value::Float(c + (*s as f64)),
+                        let step_v = locals[*step_idx].clone();
+                        match (&mut locals[*cur_idx], step_v) {
+                            (Value::Int(c), Value::Int(s)) => *c += s,
+                            (Value::Float(c), Value::Float(s)) => *c += s,
+                            (Value::Int(c), Value::Float(s)) => {
+                                locals[*cur_idx] = Value::Float((*c as f64) + s);
+                            }
+                            (Value::Float(c), Value::Int(s)) => *c += s as f64,
                             _ => return Err("Failed to increment loop variable".to_string()),
-                        };
-                        locals[*cur_idx] = next;
+                        }
+                    }
+                    Op::IncLocal(idx) => {
+                        match &mut locals[*idx] {
+                            Value::Int(c) => *c += 1,
+                            Value::Float(c) => *c += 1.0,
+                            _ => return Err("Increment expects a number".to_string()),
+                        }
+                    }
+                    Op::Import(rel_path) => {
+                        let resolved = self.base_dir.join(rel_path);
+                        let canonical = std::fs::canonicalize(&resolved).unwrap_or_else(|_| resolved.clone());
+                        if !self.loaded_modules.contains(&canonical) {
+                            self.loaded_modules.insert(canonical.clone());
+                            let src = std::fs::read_to_string(&canonical)
+                                .map_err(|e| format!("Failed to import '{}': {}", rel_path, e))?;
+                            let tokens = Lexer::new(&src).lex()?;
+                            let ast = Parser::new(tokens).parse()?;
+                            TypeChecker::new().check(&ast)?;
+                            let mod_code = Compiler::compile_module(&ast, rel_path)?;
+                            let prev_dir = self.base_dir.clone();
+                            if let Some(parent) = canonical.parent() {
+                                self.base_dir = parent.to_path_buf();
+                            }
+                            let res = self.run_code(&mod_code);
+                            self.base_dir = prev_dir;
+                            res?;
+                        }
                     }
                     Op::MatchPattern(idx) => {
                         let val = self.stack.pop().unwrap();
@@ -1437,4 +1744,198 @@ fn value_matches_type(val: &Value, expected: &str) -> bool {
         }
     }
     false
+}
+
+fn json_escape_str(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    for ch in s.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+fn value_to_json(v: &Value) -> String {
+    match v {
+        Value::Null => "null".to_string(),
+        Value::Bool(b) => if *b { "true" } else { "false" }.to_string(),
+        Value::Int(i) => i.to_string(),
+        Value::Float(f) => f.to_string(),
+        Value::Str(s) => json_escape_str(s),
+        Value::List(l) => {
+            let parts: Vec<String> = l.borrow().iter().map(value_to_json).collect();
+            format!("[{}]", parts.join(","))
+        }
+        Value::Tuple(t) => {
+            let parts: Vec<String> = t.iter().map(value_to_json).collect();
+            format!("[{}]", parts.join(","))
+        }
+        Value::Dict(d) => {
+            let parts: Vec<String> = d
+                .borrow()
+                .iter()
+                .map(|(k, val)| format!("{}:{}", json_escape_str(k), value_to_json(val)))
+                .collect();
+            format!("{{{}}}", parts.join(","))
+        }
+        other => json_escape_str(&other.to_display()),
+    }
+}
+
+fn parse_json_value(s: &str) -> Result<Value, String> {
+    let chars: Vec<char> = s.chars().collect();
+    let mut pos = 0usize;
+    fn skip_ws(c: &[char], p: &mut usize) {
+        while *p < c.len() && c[*p].is_whitespace() {
+            *p += 1;
+        }
+    }
+    fn parse_str(c: &[char], p: &mut usize) -> Result<String, String> {
+        if *p >= c.len() || c[*p] != '"' {
+            return Err("Expected '\"' in JSON string".to_string());
+        }
+        *p += 1;
+        let mut out = String::new();
+        while *p < c.len() {
+            let ch = c[*p];
+            *p += 1;
+            if ch == '"' {
+                return Ok(out);
+            }
+            if ch == '\\' {
+                if *p >= c.len() {
+                    return Err("Unterminated escape in JSON".to_string());
+                }
+                let esc = c[*p];
+                *p += 1;
+                match esc {
+                    '"' => out.push('"'),
+                    '\\' => out.push('\\'),
+                    '/' => out.push('/'),
+                    'n' => out.push('\n'),
+                    'r' => out.push('\r'),
+                    't' => out.push('\t'),
+                    other => out.push(other),
+                }
+            } else {
+                out.push(ch);
+            }
+        }
+        Err("Unterminated JSON string".to_string())
+    }
+    fn parse_val(c: &[char], p: &mut usize) -> Result<Value, String> {
+        skip_ws(c, p);
+        if *p >= c.len() {
+            return Err("Unexpected end of JSON".to_string());
+        }
+        match c[*p] {
+            '"' => Ok(Value::Str(parse_str(c, p)?)),
+            '{' => {
+                *p += 1;
+                skip_ws(c, p);
+                let mut map = HashMap::new();
+                if *p < c.len() && c[*p] == '}' {
+                    *p += 1;
+                    return Ok(Value::Dict(Rc::new(RefCell::new(map))));
+                }
+                loop {
+                    skip_ws(c, p);
+                    let key = parse_str(c, p)?;
+                    skip_ws(c, p);
+                    if *p >= c.len() || c[*p] != ':' {
+                        return Err("Expected ':' in JSON object".to_string());
+                    }
+                    *p += 1;
+                    let val = parse_val(c, p)?;
+                    map.insert(key, val);
+                    skip_ws(c, p);
+                    if *p < c.len() && c[*p] == ',' {
+                        *p += 1;
+                        continue;
+                    }
+                    if *p < c.len() && c[*p] == '}' {
+                        *p += 1;
+                        break;
+                    }
+                    return Err("Expected ',' or '}' in JSON object".to_string());
+                }
+                Ok(Value::Dict(Rc::new(RefCell::new(map))))
+            }
+            '[' => {
+                *p += 1;
+                skip_ws(c, p);
+                let mut items = Vec::new();
+                if *p < c.len() && c[*p] == ']' {
+                    *p += 1;
+                    return Ok(Value::List(Rc::new(RefCell::new(items))));
+                }
+                loop {
+                    items.push(parse_val(c, p)?);
+                    skip_ws(c, p);
+                    if *p < c.len() && c[*p] == ',' {
+                        *p += 1;
+                        continue;
+                    }
+                    if *p < c.len() && c[*p] == ']' {
+                        *p += 1;
+                        break;
+                    }
+                    return Err("Expected ',' or ']' in JSON array".to_string());
+                }
+                Ok(Value::List(Rc::new(RefCell::new(items))))
+            }
+            't' if c[*p..].starts_with(&['t', 'r', 'u', 'e']) => {
+                *p += 4;
+                Ok(Value::Bool(true))
+            }
+            'f' if c[*p..].starts_with(&['f', 'a', 'l', 's', 'e']) => {
+                *p += 5;
+                Ok(Value::Bool(false))
+            }
+            'n' if c[*p..].starts_with(&['n', 'u', 'l', 'l']) => {
+                *p += 4;
+                Ok(Value::Null)
+            }
+            ch if ch == '-' || ch.is_ascii_digit() => {
+                let start = *p;
+                if c[*p] == '-' {
+                    *p += 1;
+                }
+                let mut is_float = false;
+                while *p < c.len() && (c[*p].is_ascii_digit() || c[*p] == '.') {
+                    if c[*p] == '.' {
+                        is_float = true;
+                    }
+                    *p += 1;
+                }
+                let num_str: String = c[start..*p].iter().collect();
+                if is_float {
+                    num_str
+                        .parse::<f64>()
+                        .map(Value::Float)
+                        .map_err(|_| format!("Invalid JSON float: {}", num_str))
+                } else {
+                    num_str
+                        .parse::<i64>()
+                        .map(Value::Int)
+                        .map_err(|_| format!("Invalid JSON int: {}", num_str))
+                }
+            }
+            other => Err(format!("Unexpected char '{}' in JSON", other)),
+        }
+    }
+    let val = parse_val(&chars, &mut pos)?;
+    skip_ws(&chars, &mut pos);
+    if pos != chars.len() {
+        return Err("Trailing characters after JSON value".to_string());
+    }
+    Ok(val)
 }

@@ -1,5 +1,5 @@
 #define MyAppName "Vyom"
-#define MyAppVersion "0.1.0"
+#define MyAppVersion "1.0.0"
 #define MyAppPublisher "Vyom Language"
 #define MyAppExeName "vyom.exe"
 
@@ -24,7 +24,7 @@ LicenseFile=..\LICENSE
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
-Name: "addtopath"; Description: "Add Vyom to PATH"; GroupDescription: "Additional tasks:"; Flags: unchecked
+Name: "addtopath"; Description: "Add Vyom to PATH"; GroupDescription: "Additional tasks:"; Flags: checkedonce
 
 [Files]
 Source: "..\dist\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion

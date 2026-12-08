@@ -11,7 +11,7 @@ const KEYWORDS: &[&str] = &[
     "true", "false", "null", "fn", "function", "give", "show", "break",
     "try", "catch", "throw", "set", "array", "match", "case", "guard", "is",
     "class", "extends", "implements", "interface", "abstract",
-    "static", "public", "private", "protected", "new", "this", "super",
+    "static", "public", "private", "protected", "new", "this", "super", "import",
 ];
 
 const TYPE_KEYWORDS: &[&str] = &[
@@ -23,6 +23,9 @@ const BUILTINS: &[&str] = &[
     "show", "toString", "len", "range", "typeOf", "assert", "exit",
     "readFile", "writeFile", "regexMatch", "regexSearch", "regexFindAll",
     "regexMatchDict", "globMatch", "matchPattern", "Promise",
+    "abs", "min", "max", "pow", "sqrt", "floor", "ceil",
+    "split", "join", "trim", "push", "pop", "keys", "values",
+    "jsonParse", "jsonStringify", "time", "sleep", "input", "env", "toInt", "toFloat",
 ];
 
 pub fn json_escape(s: &str) -> String {
@@ -172,6 +175,37 @@ impl LspServer {
         (funcs, vars)
     }
 
+    fn extract_symbol_locations(&self, content: &str) -> Vec<(String, usize, usize, usize, usize)> {
+        // Returns (name, lsp_symbol_kind, line0, col0, len)
+        let mut out = Vec::new();
+        if let Ok(tokens) = Lexer::new(content).lex() {
+            let mut i = 0usize;
+            while i + 1 < tokens.len() {
+                let kind = match tokens[i].ty {
+                    TokenType::Function => Some(12usize),  // Function
+                    TokenType::Class => Some(5usize),      // Class
+                    TokenType::Interface => Some(11usize), // Interface
+                    TokenType::Var | TokenType::Const | TokenType::Set => Some(13usize), // Variable
+                    _ => None,
+                };
+                if let Some(k) = kind {
+                    if tokens[i + 1].ty == TokenType::Ident {
+                        let t = &tokens[i + 1];
+                        out.push((
+                            t.lexeme.clone(),
+                            k,
+                            t.lineno.saturating_sub(1),
+                            t.col.saturating_sub(1),
+                            t.lexeme.chars().count(),
+                        ));
+                    }
+                }
+                i += 1;
+            }
+        }
+        out
+    }
+
     pub fn semantic_tokens(&self, content: &str) -> Vec<usize> {
         let mut raw: Vec<(usize, usize, usize, usize)> = Vec::new();
         if let Ok(tokens) = Lexer::new(content).lex() {
@@ -319,7 +353,7 @@ impl LspServer {
             "initialize" => {
                 let id = id_raw.unwrap_or_else(|| "1".to_string());
                 Some(format!(
-                    "{{\"jsonrpc\":\"2.0\",\"id\":{},\"result\":{{\"capabilities\":{{\"textDocumentSync\":{{\"openClose\":true,\"change\":2,\"save\":true}},\"completionProvider\":{{\"resolveProvider\":false,\"triggerCharacters\":[\".\",\":\",\" \",\"\\n\"]}},\"hoverProvider\":true,\"semanticTokensProvider\":{{\"legend\":{{\"tokenTypes\":[\"keyword\",\"function\",\"variable\",\"string\",\"number\",\"comment\",\"operator\",\"type\",\"class\",\"interface\"],\"tokenModifiers\":[\"declaration\",\"definition\",\"readonly\",\"static\"]}},\"full\":true}}}}}}}}",
+                    "{{\"jsonrpc\":\"2.0\",\"id\":{},\"result\":{{\"capabilities\":{{\"textDocumentSync\":{{\"openClose\":true,\"change\":2,\"save\":true}},\"completionProvider\":{{\"resolveProvider\":false,\"triggerCharacters\":[\".\",\":\",\" \",\"\\n\"]}},\"hoverProvider\":true,\"definitionProvider\":true,\"documentSymbolProvider\":true,\"documentFormattingProvider\":true,\"semanticTokensProvider\":{{\"legend\":{{\"tokenTypes\":[\"keyword\",\"function\",\"variable\",\"string\",\"number\",\"comment\",\"operator\",\"type\",\"class\",\"interface\"],\"tokenModifiers\":[\"declaration\",\"definition\",\"readonly\",\"static\"]}},\"full\":true}}}}}}}}",
                     id
                 ))
             }
@@ -381,6 +415,60 @@ impl LspServer {
                     id,
                     toks.join(",")
                 ))
+            }
+            "textDocument/formatting" => {
+                let id = id_raw.unwrap_or_else(|| "1".to_string());
+                let uri = extract_json_str(msg, "uri").unwrap_or_default();
+                let content = self.documents.get(&uri).cloned().unwrap_or_default();
+                let formatted = crate::fmt::format_source(&content);
+                let line_count = content.lines().count() + 1;
+                Some(format!(
+                    "{{\"jsonrpc\":\"2.0\",\"id\":{},\"result\":[{{\"range\":{{\"start\":{{\"line\":0,\"character\":0}},\"end\":{{\"line\":{},\"character\":0}}}},\"newText\":{}}}]}}",
+                    id,
+                    line_count,
+                    json_escape(&formatted)
+                ))
+            }
+            "textDocument/definition" => {
+                let id = id_raw.unwrap_or_else(|| "1".to_string());
+                let uri = extract_json_str(msg, "uri").unwrap_or_default();
+                let line = extract_json_usize(msg, "line").unwrap_or(0);
+                let ch = extract_json_usize(msg, "character").unwrap_or(0);
+                let content = self.documents.get(&uri).cloned().unwrap_or_default();
+                let word = word_at(&content, line, ch);
+                let locs = self.extract_symbol_locations(&content);
+                let found = locs.into_iter().find(|(n, _, _, _, _)| n == &word);
+                let res = match found {
+                    Some((_, _, l0, c0, len)) => format!(
+                        "{{\"uri\":{},\"range\":{{\"start\":{{\"line\":{},\"character\":{}}},\"end\":{{\"line\":{},\"character\":{}}}}}}}",
+                        json_escape(&uri),
+                        l0,
+                        c0,
+                        l0,
+                        c0 + len
+                    ),
+                    None => "null".to_string(),
+                };
+                Some(format!("{{\"jsonrpc\":\"2.0\",\"id\":{},\"result\":{}}}", id, res))
+            }
+            "textDocument/documentSymbol" => {
+                let id = id_raw.unwrap_or_else(|| "1".to_string());
+                let uri = extract_json_str(msg, "uri").unwrap_or_default();
+                let content = self.documents.get(&uri).cloned().unwrap_or_default();
+                let syms: Vec<String> = self
+                    .extract_symbol_locations(&content)
+                    .into_iter()
+                    .map(|(name, kind, l0, c0, len)| {
+                        format!(
+                            "{{\"name\":{},\"kind\":{},\"range\":{{\"start\":{{\"line\":{},\"character\":{}}},\"end\":{{\"line\":{},\"character\":{}}}}},\"selectionRange\":{{\"start\":{{\"line\":{},\"character\":{}}},\"end\":{{\"line\":{},\"character\":{}}}}}}}",
+                            json_escape(&name),
+                            kind,
+                            l0, c0, l0, c0 + len,
+                            l0, c0, l0, c0 + len
+                        )
+                    })
+                    .collect();
+                Some(format!("{{\"jsonrpc\":\"2.0\",\"id\":{},\"result\":[{}]}}", id, syms.join(",")))
             }
             "shutdown" => {
                 self.running = false;

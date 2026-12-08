@@ -114,6 +114,7 @@ pub enum Stmt {
         name: String,
         methods: Vec<InterfaceMethod>,
     },
+    ImportStmt(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

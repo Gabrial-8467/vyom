@@ -498,3 +498,198 @@ fn test_oop_static_visibility_interfaces_and_abstract_classes() {
     .unwrap_err()
     .contains("constant"));
 }
+
+#[test]
+fn test_correctness_scoping_mutual_recursion_and_bounds() {
+    eval(
+        r#"
+        // 1. Mutual recursion with type annotations
+        fn is_even(n: int): bool {
+            when (n == 0) { give true; }
+            give is_odd(n - 1);
+        }
+        fn is_odd(n: int): bool {
+            when (n == 0) { give false; }
+            give is_even(n - 1);
+        }
+        assert(is_even(6) == true);
+        assert(is_odd(5) == true);
+
+        // 2. Block-scoped variable & const shadowing inside function
+        fn scope_test(): int {
+            var x = 10;
+            {
+                const x = 99;
+                assert(x == 99);
+            }
+            // Outer x must still be mutable and equal to 10
+            x = x + 5;
+            give x;
+        }
+        assert(scope_test() == 15);
+
+        // 3. Modulo by zero & out-of-bounds caught cleanly without VM panic
+        var mod_err = "";
+        try {
+            var a = 5 % 0;
+        } catch (e) {
+            mod_err = e;
+        }
+        assert(mod_err == "modulo by zero");
+
+        var idx_err = "";
+        try {
+            var lst = [1, 2];
+            var v = lst[-1];
+        } catch (e) {
+            idx_err = e;
+        }
+        assert(idx_err != "");
+
+        var set_err = "";
+        try {
+            var lst = [1, 2];
+            lst[5] = 10;
+        } catch (e) {
+            set_err = e;
+        }
+        assert(set_err != "");
+        "#,
+    )
+    .unwrap();
+}
+
+#[test]
+fn test_stdlib_functions_and_inc_local_loop() {
+    eval(
+        r#"
+        // Math
+        assert(abs(-42) == 42);
+        assert(min(10, 3, 7) == 3);
+        assert(max(10, 3, 7) == 10);
+        assert(pow(2, 5) == 32);
+        assert(sqrt(16) == 4.0);
+        assert(floor(3.9) == 3);
+        assert(ceil(3.1) == 4);
+
+        // Strings & Lists & Dicts
+        var parts = split("a,b,c", ",");
+        assert(len(parts) == 3);
+        assert(join(parts, "-") == "a-b-c");
+        assert(trim("  vyom  ") == "vyom");
+
+        var nums = range(1, 5);
+        assert(len(nums) == 4);
+        push(nums, 99);
+        assert(pop(nums) == 99);
+
+        var d = {k1: 1, k2: 2};
+        assert(len(keys(d)) == 2);
+        assert(len(values(d)) == 2);
+
+        // IncLocal fast loop
+        var i = 0;
+        while (i < 1000) {
+            i = i + 1;
+        }
+        assert(i == 1000);
+        "#,
+    )
+    .unwrap();
+}
+
+#[test]
+fn test_module_imports_and_cycle_guard() {
+    let tmp = std::env::temp_dir().join("vyom_import_test");
+    let _ = fs::remove_dir_all(&tmp);
+    fs::create_dir_all(&tmp).unwrap();
+
+    let lib_path = tmp.join("math_lib.vyom");
+    fs::write(
+        &lib_path,
+        r#"
+        fn square(x: int): int {
+            give x * x;
+        }
+        const LIB_VER = 42;
+        "#,
+    )
+    .unwrap();
+
+    let main_path = tmp.join("main.vyom");
+    fs::write(
+        &main_path,
+        r#"
+        import "math_lib.vyom";
+        import "math_lib.vyom";
+        assert(square(7) == 49);
+        assert(LIB_VER == 42);
+        "#,
+    )
+    .unwrap();
+
+    let bin = vyom_bin();
+    let out = Command::new(&bin)
+        .args(["run", main_path.to_str().unwrap()])
+        .output()
+        .unwrap();
+    let _ = fs::remove_dir_all(&tmp);
+
+    assert!(
+        out.status.success(),
+        "Import test failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn test_json_and_formatter_cli() {
+    eval(
+        r#"
+        var obj = jsonParse("{\"name\":\"Vyom\",\"ver\":1,\"tags\":[\"rust\",\"fast\"],\"ok\":true}");
+        assert(obj["name"] == "Vyom");
+        assert(obj["ver"] == 1);
+        assert(obj["tags"][0] == "rust");
+        assert(obj["ok"] == true);
+
+        var out = jsonStringify({a: 1, b: [true, "hi"]});
+        var back = jsonParse(out);
+        assert(back["a"] == 1);
+        assert(back["b"][1] == "hi");
+        "#,
+    )
+    .unwrap();
+
+    let formatted = vyom::fmt::format_source("fn add(a, b) {\n   give a + b;\n}\n");
+    assert_eq!(formatted, "fn add(a, b) {\n    give a + b;\n}\n");
+}
+
+#[test]
+fn test_time_env_conversions_and_debug_cli_commands() {
+    eval(
+        r#"
+        assert(toInt("42") == 42);
+        assert(toInt(3.9) == 3);
+        assert(toFloat("3.5") == 3.5);
+        assert(toFloat(7) == 7.0);
+        assert(time() > 0.0);
+        sleep(1);
+        assert(env("PATH") != null);
+        assert(env("__VYOM_NONEXISTENT_ENV__") == null);
+        "#,
+    )
+    .unwrap();
+
+    let bin = vyom_bin();
+    let sample = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("examples")
+        .join("hello.vyom");
+    for subcmd in ["tokens", "ast", "bytecode"] {
+        let out = Command::new(&bin)
+            .args([subcmd, sample.to_str().unwrap()])
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "vyom {} failed", subcmd);
+        assert!(!out.stdout.is_empty());
+    }
+}

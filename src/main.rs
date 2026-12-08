@@ -204,6 +204,20 @@ fn main() {
     }
 
     match args[1].as_str() {
+        "--help" | "-h" | "help" => {
+            println!("Vyom Programming Language v1.0.0\n");
+            println!("Usage:");
+            println!("  vyom [run] <file.vyom>     Compile and run a Vyom program");
+            println!("  vyom repl | -i             Start interactive REPL");
+            println!("  vyom lsp                   Start Language Server Protocol server");
+            println!("  vyom fmt <file.vyom>       Format a Vyom source file");
+            println!("  vyom tokens <file.vyom>    Print lexer tokens");
+            println!("  vyom ast <file.vyom>       Print parsed AST");
+            println!("  vyom bytecode <file.vyom>  Print compiled VM bytecode");
+            println!("  vyom --version | -V        Print version");
+            println!("  vyom --help | -h           Show this help");
+            return;
+        }
         "--version" | "-V" => {
             println!("1.0.0");
             return;
@@ -214,6 +228,78 @@ fn main() {
         }
         "lsp" | "--lsp" => {
             lsp::LspServer::new().run();
+            return;
+        }
+        "fmt" => {
+            let Some(path) = args.get(2) else {
+                eprintln!("Usage: vyom fmt <file.vyom>");
+                process::exit(1);
+            };
+            let src = match fs::read_to_string(path) {
+                Ok(s) => s,
+                Err(e) => {
+                    eprintln!("Failed to read '{}': {}", path, e);
+                    process::exit(2);
+                }
+            };
+            let formatted = vyom::fmt::format_source(&src);
+            if let Err(e) = fs::write(path, formatted) {
+                eprintln!("Failed to write '{}': {}", path, e);
+                process::exit(2);
+            }
+            println!("Formatted {}", path);
+            return;
+        }
+        "tokens" | "ast" | "bytecode" => {
+            let cmd = args[1].as_str();
+            let Some(path) = args.get(2) else {
+                eprintln!("Usage: vyom {} <file.vyom>", cmd);
+                process::exit(1);
+            };
+            let src = match fs::read_to_string(path) {
+                Ok(s) => s,
+                Err(e) => {
+                    eprintln!("Failed to read '{}': {}", path, e);
+                    process::exit(2);
+                }
+            };
+            let tokens = match Lexer::new(&src).lex() {
+                Ok(t) => t,
+                Err(e) => {
+                    eprintln!("Lexer error: {}", e);
+                    process::exit(1);
+                }
+            };
+            if cmd == "tokens" {
+                for t in &tokens {
+                    println!("{:?} {:?} (line {}, col {})", t.ty, t.lexeme, t.lineno, t.col);
+                }
+                return;
+            }
+            let stmts = match Parser::new(tokens).parse() {
+                Ok(a) => a,
+                Err(e) => {
+                    eprintln!("Parse error: {}", e);
+                    process::exit(1);
+                }
+            };
+            if cmd == "ast" {
+                for s in &stmts {
+                    println!("{:#?}", s);
+                }
+                return;
+            }
+            match Compiler::compile_module(&stmts, path) {
+                Ok(code) => {
+                    for (i, op) in code.instructions.iter().enumerate() {
+                        println!("{:04}: {:?}", i, op);
+                    }
+                }
+                Err(e) => {
+                    eprintln!("Compile error: {}", e);
+                    process::exit(1);
+                }
+            }
             return;
         }
         "--lsp-info" => {
@@ -267,6 +353,11 @@ fn run_file_cli(path: &str) {
         }
     };
     let mut vm = VM::new();
+    if let Some(parent) = std::path::Path::new(path).parent() {
+        if !parent.as_os_str().is_empty() {
+            vm.base_dir = parent.to_path_buf();
+        }
+    }
     if let Err(e) = run_source_str(&src, path, &mut vm, true) {
         eprintln!("{}", e);
         process::exit(3);

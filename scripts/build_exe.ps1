@@ -1,28 +1,24 @@
 param(
-    [string]$PythonExe = ".\myenv\Scripts\python.exe",
-    [string]$ExeName = "falcon"
+    [string]$ExeName = "vyom"
 )
 
 $ErrorActionPreference = "Stop"
 
-if (-not (Test-Path $PythonExe)) {
-    throw "Python executable not found at '$PythonExe'."
+if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
+    throw "Rust 'cargo' not found in PATH. Install Rust from https://rustup.rs and retry."
 }
 
-Write-Host "Installing build dependencies..."
-& $PythonExe -m pip install --upgrade pip pyinstaller
+Write-Host "Building $ExeName.exe with Cargo (release)..."
+cargo build --release
+if ($LASTEXITCODE -ne 0) {
+    throw "cargo build --release failed."
+}
 
-Write-Host "Cleaning previous build artifacts..."
-if (Test-Path ".\build") { Remove-Item -Recurse -Force ".\build" }
-if (Test-Path ".\dist") { Remove-Item -Recurse -Force ".\dist" }
-if (Test-Path ".\$ExeName.spec") { Remove-Item -Force ".\$ExeName.spec" }
+if (-not (Test-Path ".\dist")) {
+    New-Item -ItemType Directory -Path ".\dist" | Out-Null
+}
 
-Write-Host "Building single-file executable..."
-& $PythonExe -m PyInstaller `
-    --onefile `
-    --name $ExeName `
-    --paths ".\src" `
-    ".\tools\falcon_cli.py"
+Copy-Item -Force ".\target\release\$ExeName.exe" ".\dist\$ExeName.exe"
 
 if (-not (Test-Path ".\dist\$ExeName.exe")) {
     throw "Build failed: .\dist\$ExeName.exe was not created."

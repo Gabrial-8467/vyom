@@ -32,6 +32,37 @@ impl TypeChecker {
     }
 
     pub fn check(&mut self, stmts: &[Stmt]) -> Result<(), String> {
+        // Pre-register top-level function and interface signatures for mutual recursion
+        for s in stmts {
+            match s {
+                Stmt::FunctionStmt {
+                    name,
+                    params,
+                    param_types,
+                    return_type,
+                    ..
+                } => {
+                    self.functions.insert(
+                        name.clone(),
+                        FnSig {
+                            params: params.clone(),
+                            param_types: param_types.clone(),
+                            return_type: return_type.clone(),
+                        },
+                    );
+                    self.define(name, format!("fn({})", params.len()));
+                }
+                Stmt::InterfaceStmt { name, methods } => {
+                    let reqs: Vec<(String, usize)> = methods
+                        .iter()
+                        .map(|m| (m.name.clone(), m.params.len()))
+                        .collect();
+                    self.interfaces.insert(name.clone(), reqs);
+                    self.define(name, name.clone());
+                }
+                _ => {}
+            }
+        }
         for s in stmts {
             self.check_stmt(s)?;
         }
@@ -359,7 +390,7 @@ impl TypeChecker {
                     self.current_return_type = prev_ret;
                 }
             }
-            Stmt::BreakStmt => {}
+            Stmt::BreakStmt | Stmt::ImportStmt(_) => {}
         }
         Ok(())
     }

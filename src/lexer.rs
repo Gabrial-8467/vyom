@@ -69,6 +69,7 @@ pub enum TokenType {
     New,
     This,
     Super,
+    Import,
 }
 
 #[derive(Debug, Clone)]
@@ -372,6 +373,7 @@ impl Lexer {
             "new" => TokenType::New,
             "this" => TokenType::This,
             "super" => TokenType::Super,
+            "import" => TokenType::Import,
             _ => TokenType::Ident,
         };
         self.add_token(ty, LiteralVal::None);

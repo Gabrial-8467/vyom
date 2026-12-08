@@ -64,6 +64,8 @@ pub enum Op {
     CheckType(String, String),            // type_name, context
     BuildClass(ClassBuildSpec),
     LoadSuper(String, String), // superclass_name, method_name
+    IncLocal(usize),           // in-place i = i + 1
+    Import(String),            // import "path.vyom"
 }
 
 #[derive(Debug, Clone)]
@@ -236,7 +238,7 @@ fn collect_names_stmts(stmts: &[Stmt], out: &mut HashSet<String>) {
                     collect_names_stmts(&m.body, out);
                 }
             }
-            Stmt::BreakStmt | Stmt::ReturnStmt(None) | Stmt::InterfaceStmt { .. } => {}
+            Stmt::BreakStmt | Stmt::ReturnStmt(None) | Stmt::InterfaceStmt { .. } | Stmt::ImportStmt(_) => {}
         }
     }
 }
@@ -626,9 +628,15 @@ impl<'a> Compiler<'a> {
     fn compile_stmt(&mut self, stmt: &Stmt) -> Result<(), String> {
         match stmt {
             Stmt::BlockStmt(stmts) => {
+                let saved_locals = self.locals.clone();
+                let saved_consts = self.const_vars.clone();
+                let saved_types = self.var_types.clone();
                 for s in stmts {
                     self.compile_stmt(s)?;
                 }
+                self.locals = saved_locals;
+                self.const_vars = saved_consts;
+                self.var_types = saved_types;
             }
             Stmt::LetStmt { name, initializer, is_const, type_ann } => {
                 if *is_const {
@@ -650,7 +658,9 @@ impl<'a> Compiler<'a> {
                     self.cell_vars.insert(name.clone());
                     self.emit(Op::StoreDeref(name.clone()));
                 } else {
-                    let idx = self.alloc_local(name);
+                    let idx = self.next_local;
+                    self.next_local += 1;
+                    self.locals.insert(name.clone(), idx);
                     self.emit(Op::StoreLocal(idx));
                 }
             }
@@ -660,7 +670,14 @@ impl<'a> Compiler<'a> {
             }
             Stmt::ExprStmt(e) => {
                 self.compile_expr(e)?;
-                self.emit(Op::Pop);
+                if matches!(self.instructions.last(), Some(Op::LoadLocal(_)))
+                    && self.instructions.len() >= 2
+                    && matches!(self.instructions[self.instructions.len() - 2], Op::IncLocal(_))
+                {
+                    self.instructions.pop();
+                } else {
+                    self.emit(Op::Pop);
+                }
             }
             Stmt::IfStmt {
                 condition,
@@ -827,6 +844,9 @@ impl<'a> Compiler<'a> {
                 self.compile_match(value, arms, false)?;
             }
             Stmt::InterfaceStmt { .. } => {}
+            Stmt::ImportStmt(path) => {
+                self.emit(Op::Import(path.clone()));
+            }
             Stmt::ClassStmt {
                 name,
                 superclass,
@@ -995,6 +1015,24 @@ impl<'a> Compiler<'a> {
                 Expr::Variable(name) => {
                     if self.is_const_var(name) {
                         return Err(format!("Attempt to assign to constant '{}'", name));
+                    }
+                    // Fast path: i = i + 1 on a local variable
+                    if let Expr::Binary { left, op, right } = value.as_ref() {
+                        if op == "+" {
+                            if let (
+                                Expr::Variable(lname),
+                                Expr::Literal(LiteralVal::Int(1), None),
+                            ) = (left.as_ref(), right.as_ref())
+                            {
+                                if lname == name && !self.var_types.contains_key(name) {
+                                    if let Some(&idx) = self.locals.get(name) {
+                                        self.emit(Op::IncLocal(idx));
+                                        self.emit(Op::LoadLocal(idx));
+                                        return Ok(());
+                                    }
+                                }
+                            }
+                        }
                     }
                     self.compile_expr(value)?;
                     if let Some(t) = self.var_types.get(name).cloned() {
