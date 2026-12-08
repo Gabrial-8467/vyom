@@ -19,13 +19,17 @@ cp -f "$REPO_ROOT/ide/vyom_ide.py" "$IDE_SHARE/vyom_ide.py"
 cp -f "$REPO_ROOT/ide/vyom.lang" "$IDE_SHARE/vyom.lang"
 chmod +x "$IDE_SHARE/vyom_ide.py"
 
-ICON_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/scalable/apps"
-mkdir -p "$ICON_DIR"
-cp -f "$REPO_ROOT/ide/vyom-ide.svg" "$ICON_DIR/vyom-ide.svg"
+echo "Installed vyom to $PREFIX/vyom"
+echo "Installed Vyom Desktop IDE to $IDE_SHARE"
 
-APPS_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
-mkdir -p "$APPS_DIR"
-cat > "$APPS_DIR/vyom-ide.desktop" <<EOF
+if [[ "$(uname -s)" == "Linux" ]]; then
+  ICON_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/scalable/apps"
+  mkdir -p "$ICON_DIR"
+  cp -f "$REPO_ROOT/ide/vyom-ide.svg" "$ICON_DIR/vyom-ide.svg"
+
+  APPS_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+  mkdir -p "$APPS_DIR"
+  cat > "$APPS_DIR/vyom-ide.desktop" <<EOF
 [Desktop Entry]
 Version=1.0
 Type=Application
@@ -39,12 +43,10 @@ StartupNotify=true
 StartupWMClass=dev.vyom.IDE
 EOF
 
-command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$APPS_DIR" 2>/dev/null || true
-command -v gtk-update-icon-cache >/dev/null 2>&1 && gtk-update-icon-cache -f -t "${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor" 2>/dev/null || true
-
-echo "Installed vyom to $PREFIX/vyom"
-echo "Installed Vyom Desktop IDE to $IDE_SHARE"
-echo "Installed desktop entry to $APPS_DIR/vyom-ide.desktop"
+  command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$APPS_DIR" 2>/dev/null || true
+  command -v gtk-update-icon-cache >/dev/null 2>&1 && gtk-update-icon-cache -f -t "${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor" 2>/dev/null || true
+  echo "Installed desktop entry to $APPS_DIR/vyom-ide.desktop"
+fi
 if [[ ":$PATH:" != *":$PREFIX:"* ]]; then
   echo "Note: Add $PREFIX to your PATH:"
   echo "  export PATH=\"$PREFIX:\$PATH\""

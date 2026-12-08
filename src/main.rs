@@ -242,6 +242,12 @@ fn find_gui_ide_script() -> Option<std::path::PathBuf> {
     if let Ok(home) = env::var("HOME") {
         candidates.push(std::path::PathBuf::from(home).join(".local/share/vyom/ide/vyom_ide.py"));
     }
+    if let Ok(local_app) = env::var("LOCALAPPDATA") {
+        candidates.push(std::path::PathBuf::from(local_app).join("vyom/ide/vyom_ide.py"));
+    }
+    if let Ok(user_prof) = env::var("USERPROFILE") {
+        candidates.push(std::path::PathBuf::from(user_prof).join(".local/share/vyom/ide/vyom_ide.py"));
+    }
     candidates.into_iter().find(|p| p.is_file())
 }
 
@@ -285,11 +291,13 @@ fn main() {
                 return;
             }
             let target = args.get(2).map(|s| s.as_str());
-            let has_display =
-                env::var_os("DISPLAY").is_some() || env::var_os("WAYLAND_DISPLAY").is_some();
+            let has_display = cfg!(any(target_os = "macos", target_os = "windows"))
+                || env::var_os("DISPLAY").is_some()
+                || env::var_os("WAYLAND_DISPLAY").is_some();
             if has_display {
                 if let Some(script) = find_gui_ide_script() {
-                    let mut cmd = std::process::Command::new("python3");
+                    let py = if cfg!(windows) { "python" } else { "python3" };
+                    let mut cmd = std::process::Command::new(py);
                     cmd.arg(&script);
                     if let Some(t) = target {
                         cmd.arg(t);
@@ -304,9 +312,24 @@ fn main() {
                         eprintln!("Failed to launch Vyom Desktop IDE: {err}");
                     }
                     #[cfg(not(unix))]
-                    match cmd.status() {
-                        Ok(status) => std::process::exit(status.code().unwrap_or(0)),
-                        Err(e) => eprintln!("Failed to launch Vyom Desktop IDE: {e}"),
+                    {
+                        match cmd.status() {
+                            Ok(status) => std::process::exit(status.code().unwrap_or(0)),
+                            Err(_) => {
+                                let mut fallback = std::process::Command::new("python3");
+                                fallback.arg(&script);
+                                if let Some(t) = target {
+                                    fallback.arg(t);
+                                }
+                                if let Ok(exe) = env::current_exe() {
+                                    fallback.env("VYOM_BIN", exe);
+                                }
+                                match fallback.status() {
+                                    Ok(status) => std::process::exit(status.code().unwrap_or(0)),
+                                    Err(e) => eprintln!("Failed to launch Vyom Desktop IDE: {e}"),
+                                }
+                            }
+                        }
                     }
                 }
             }
