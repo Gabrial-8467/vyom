@@ -875,3 +875,45 @@ fn test_mandatory_semicolon_enforcement() {
     let err = vyom::parser::Parser::new(tokens).parse().unwrap_err();
     assert!(err.contains("line 1"), "expected error on line 1, got: {err}");
 }
+
+#[test]
+fn test_vyom_init_run_and_test_cli() {
+    use std::process::Command;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let proj_dir = std::env::temp_dir().join(format!("vyom_proj_{nanos}"));
+    let bin = env!("CARGO_BIN_EXE_vyom");
+
+    let init_out = Command::new(bin)
+        .args(["init", proj_dir.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(init_out.status.success(), "init failed: {:?}", init_out);
+    assert!(proj_dir.join("vyom.toml").is_file());
+    assert!(proj_dir.join("src/main.vyom").is_file());
+    assert!(proj_dir.join("tests/basic_test.vyom").is_file());
+
+    let run_out = Command::new(bin)
+        .arg("run")
+        .current_dir(&proj_dir)
+        .output()
+        .unwrap();
+    assert!(run_out.status.success(), "run failed: {:?}", run_out);
+    let stdout = String::from_utf8_lossy(&run_out.stdout);
+    assert!(stdout.contains("Hello from"), "unexpected stdout: {stdout}");
+
+    let test_out = Command::new(bin)
+        .arg("test")
+        .current_dir(&proj_dir)
+        .output()
+        .unwrap();
+    assert!(test_out.status.success(), "test failed: {:?}", test_out);
+    let t_stdout = String::from_utf8_lossy(&test_out.stdout);
+    assert!(t_stdout.contains("1 passed, 0 failed"), "unexpected test output: {t_stdout}");
+
+    let _ = std::fs::remove_dir_all(&proj_dir);
+}

@@ -256,7 +256,9 @@ fn main() {
         "--help" | "-h" | "help" => {
             println!("Vyom Programming Language v1.0.0\n");
             println!("Usage:");
-            println!("  vyom [run] <file.vyom>     Compile and run a Vyom program");
+            println!("  vyom [run] [file.vyom]     Run a file or project (via vyom.toml)");
+            println!("  vyom init [name]           Initialize a new Vyom project (vyom.toml)");
+            println!("  vyom test [path]           Run *_test.vyom / test_*.vyom tests");
             println!("  vyom ide [file|dir]        Launch Vyom Desktop IDE (--tui for terminal)");
             println!("  vyom repl | -i             Start interactive REPL");
             println!("  vyom lsp                   Start Language Server Protocol server");
@@ -475,12 +477,27 @@ fn main() {
             }
             return;
         }
+        "init" => {
+            cmd_init(args.get(2).map(|s| s.as_str()));
+            return;
+        }
+        "test" => {
+            cmd_test(args.get(2).map(|s| s.as_str()));
+            return;
+        }
         "run" => {
-            let Some(path) = args.get(2) else {
-                eprintln!("Usage: vyom run <file.vyom>");
-                process::exit(1);
-            };
-            run_file_cli(path);
+            match args.get(2).map(|s| s.as_str()) {
+                None | Some(".") => {
+                    if let Some((proj_root, entry)) = find_project_entry() {
+                        let full = proj_root.join(entry);
+                        run_file_cli(&full.to_string_lossy());
+                    } else {
+                        eprintln!("Usage: vyom run <file.vyom> (or create vyom.toml with `vyom init`)");
+                        process::exit(1);
+                    }
+                }
+                Some(path) => run_file_cli(path),
+            }
             return;
         }
         path => {
@@ -511,6 +528,190 @@ fn run_file_cli(path: &str) {
     if let Err(e) = run_source_str(&src, path, &mut vm, true) {
         eprintln!("{}", e);
         process::exit(3);
+    }
+}
+
+fn parse_vyom_toml(content: &str) -> std::collections::HashMap<String, String> {
+    let mut map = std::collections::HashMap::new();
+    for line in content.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') || trimmed.starts_with('[') {
+            continue;
+        }
+        if let Some((k, v)) = trimmed.split_once('=') {
+            let key = k.trim().to_string();
+            let val = v.trim().trim_matches('"').trim_matches('\'').to_string();
+            map.insert(key, val);
+        }
+    }
+    map
+}
+
+fn find_project_manifest() -> Option<(std::path::PathBuf, std::collections::HashMap<String, String>)> {
+    let mut dir = env::current_dir().ok()?;
+    loop {
+        let candidate = dir.join("vyom.toml");
+        if candidate.is_file() {
+            let text = fs::read_to_string(&candidate).ok()?;
+            return Some((dir, parse_vyom_toml(&text)));
+        }
+        if !dir.pop() {
+            return None;
+        }
+    }
+}
+
+fn find_project_entry() -> Option<(std::path::PathBuf, String)> {
+    let (root, cfg) = find_project_manifest()?;
+    let entry = cfg
+        .get("entry")
+        .cloned()
+        .unwrap_or_else(|| "src/main.vyom".to_string());
+    Some((root, entry))
+}
+
+fn cmd_init(name_opt: Option<&str>) {
+    let root = match name_opt {
+        Some(n) => std::path::PathBuf::from(n),
+        None => env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from(".")),
+    };
+    let proj_name = name_opt
+        .map(|s| s.to_string())
+        .or_else(|| {
+            root.file_name()
+                .map(|os| os.to_string_lossy().to_string())
+        })
+        .unwrap_or_else(|| "vyom_project".to_string());
+
+    if let Err(e) = fs::create_dir_all(root.join("src")) {
+        eprintln!("Failed to create project directory: {e}");
+        process::exit(2);
+    }
+    if let Err(e) = fs::create_dir_all(root.join("tests")) {
+        eprintln!("Failed to create tests directory: {e}");
+        process::exit(2);
+    }
+
+    let manifest = root.join("vyom.toml");
+    if !manifest.exists() {
+        let toml = format!(
+            "name = \"{}\"\nversion = \"0.1.0\"\nentry = \"src/main.vyom\"\ntests = \"tests\"\n",
+            proj_name
+        );
+        if let Err(e) = fs::write(&manifest, toml) {
+            eprintln!("Failed to write vyom.toml: {e}");
+            process::exit(2);
+        }
+    }
+
+    let main_file = root.join("src/main.vyom");
+    if !main_file.exists() {
+        let main_src = format!(
+            "fn main() {{\n    show(\"Hello from {}!\");\n}}\n\nmain();\n",
+            proj_name
+        );
+        let _ = fs::write(&main_file, main_src);
+    }
+
+    let test_file = root.join("tests/basic_test.vyom");
+    if !test_file.exists() {
+        let test_src = "var x = 2 + 2;\nassert(x == 4, \"math works\");\nshow(\"basic_test passed\");\n";
+        let _ = fs::write(&test_file, test_src);
+    }
+
+    println!("Initialized Vyom project '{}' at {}", proj_name, root.display());
+}
+
+fn collect_vyom_tests(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    let mut paths: Vec<std::path::PathBuf> = entries.flatten().map(|e| e.path()).collect();
+    paths.sort();
+    for p in paths {
+        if p.is_dir() {
+            collect_vyom_tests(&p, out);
+        } else if let Some(name) = p.file_name().and_then(|s| s.to_str()) {
+            if name.ends_with(".vyom") && (name.ends_with("_test.vyom") || name.starts_with("test_")) {
+                out.push(p);
+            }
+        }
+    }
+}
+
+fn cmd_test(target_opt: Option<&str>) {
+    let mut test_files = Vec::new();
+    let base_root = if let Some(target) = target_opt {
+        let p = std::path::PathBuf::from(target);
+        if p.is_file() {
+            test_files.push(p.clone());
+            p.parent().map(|d| d.to_path_buf()).unwrap_or_else(|| std::path::PathBuf::from("."))
+        } else {
+            collect_vyom_tests(&p, &mut test_files);
+            p
+        }
+    } else if let Some((root, cfg)) = find_project_manifest() {
+        let tests_rel = cfg.get("tests").map(|s| s.as_str()).unwrap_or("tests");
+        let tests_dir = root.join(tests_rel);
+        if tests_dir.is_dir() {
+            collect_vyom_tests(&tests_dir, &mut test_files);
+        } else {
+            collect_vyom_tests(&root, &mut test_files);
+        }
+        root
+    } else {
+        let cwd = env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
+        let tests_dir = cwd.join("tests");
+        if tests_dir.is_dir() {
+            collect_vyom_tests(&tests_dir, &mut test_files);
+        } else {
+            collect_vyom_tests(&cwd, &mut test_files);
+        }
+        cwd
+    };
+
+    if test_files.is_empty() {
+        println!("No *_test.vyom or test_*.vyom files found.");
+        return;
+    }
+
+    let mut passed = 0usize;
+    let mut failed = 0usize;
+    for tf in &test_files {
+        let display_name = tf
+            .strip_prefix(&base_root)
+            .unwrap_or(tf)
+            .display()
+            .to_string();
+        let src = match fs::read_to_string(tf) {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("FAIL {} (read error: {})", display_name, e);
+                failed += 1;
+                continue;
+            }
+        };
+        let mut vm = VM::new();
+        if let Some(parent) = tf.parent() {
+            if !parent.as_os_str().is_empty() {
+                vm.base_dir = parent.to_path_buf();
+            }
+        }
+        match run_source_str(&src, &display_name, &mut vm, true) {
+            Ok(()) => {
+                println!("PASS {}", display_name);
+                passed += 1;
+            }
+            Err(e) => {
+                eprintln!("FAIL {}: {}", display_name, e);
+                failed += 1;
+            }
+        }
+    }
+
+    println!("\nVyom test result: {} passed, {} failed", passed, failed);
+    if failed > 0 {
+        process::exit(1);
     }
 }
 

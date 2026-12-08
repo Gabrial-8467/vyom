@@ -834,6 +834,8 @@ class VyomIdeWindow(Adw.ApplicationWindow):
             "toggle-sidebar": lambda *_: self._set_sidebar_visible(not self.sidebar_box.get_visible()),
             "toggle-panel": lambda *_: self._set_panel_visible(not self.bottom_box.get_visible()),
             "run": lambda *_: self.run_current(),
+            "run-project": lambda *_: self.run_project(),
+            "run-tests": lambda *_: self.run_project_tests(),
             "debug": lambda *_: self.start_debug(),
             "breakpoint": lambda *_: self.toggle_breakpoint_current(),
             "shortcuts": lambda *_: self.show_shortcuts_dialog(),
@@ -948,6 +950,8 @@ class VyomIdeWindow(Adw.ApplicationWindow):
 
         run_menu = Gio.Menu()
         run_menu.append("Run File (F5)", "win.run")
+        run_menu.append("Run Project (vyom.toml)", "win.run-project")
+        run_menu.append("Run Project Tests (vyom test)", "win.run-tests")
         run_menu.append("Start Debugging (Shift+F5)", "win.debug")
         run_menu.append("Toggle Breakpoint (F9)", "win.breakpoint")
 
@@ -1214,6 +1218,12 @@ class VyomIdeWindow(Adw.ApplicationWindow):
         b_run.add_css_class("suggested-action")
         b_run.connect("clicked", lambda *_: self.run_current())
         dbg_actions.append(b_run)
+        b_proj = Gtk.Button(label="Run Project (vyom.toml)")
+        b_proj.connect("clicked", lambda *_: self.run_project())
+        dbg_actions.append(b_proj)
+        b_test = Gtk.Button(label="Run Tests (vyom test)")
+        b_test.connect("clicked", lambda *_: self.run_project_tests())
+        dbg_actions.append(b_test)
         b_dbg = Gtk.Button(label="Start Debugging (Shift+F5)")
         b_dbg.connect("clicked", lambda *_: self.start_debug())
         dbg_actions.append(b_dbg)
@@ -1486,6 +1496,8 @@ class VyomIdeWindow(Adw.ApplicationWindow):
             ("> File: Save", "Ctrl+S", lambda: self.save_current()),
             ("> File: Toggle Auto Save", "", lambda: self.activate_action("auto-save", None)),
             ("> Run: Run File", "F5", lambda: self.run_current()),
+            ("> Run: Run Project (vyom.toml)", "", lambda: self.run_project()),
+            ("> Run: Run Project Tests", "", lambda: self.run_project_tests()),
             ("> Run: Start Debugging", "Shift+F5", lambda: self.start_debug()),
             ("> Edit: Format Code", "", lambda: self.format_current()),
             ("> Edit: Find", "Ctrl+F", lambda: self.toggle_find_bar(True, False)),
@@ -1999,6 +2011,41 @@ class VyomIdeWindow(Adw.ApplicationWindow):
                 GLib.idle_add(self._on_run_finished, -1, "", str(e), 0.0)
 
         threading.Thread(target=worker, daemon=True).start()
+
+    def _run_cli_subcommand(self, args: list[str], title: str):
+        self.stop_all()
+        self._set_panel_visible(True)
+        self._select_bottom_tab(1)
+        self.output_buf.set_text("")
+        self._append_output(f"▶ {title}...\n", is_meta=True)
+        self.run_status_label.set_text("Running...")
+        self.stop_btn.set_sensitive(True)
+        cwd = str(self.workspace_dir or Path.home())
+
+        def worker():
+            t0 = time.monotonic()
+            try:
+                proc = subprocess.Popen(
+                    [self.vyom_bin] + args,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                    cwd=cwd,
+                )
+                self.running_proc = proc
+                stdout, stderr = proc.communicate()
+                elapsed_ms = (time.monotonic() - t0) * 1000.0
+                GLib.idle_add(self._on_run_finished, proc.returncode, stdout, stderr, elapsed_ms)
+            except Exception as e:
+                GLib.idle_add(self._on_run_finished, -1, "", str(e), 0.0)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def run_project(self):
+        self._run_cli_subcommand(["run"], "Running project (vyom.toml)")
+
+    def run_project_tests(self):
+        self._run_cli_subcommand(["test"], "Running project tests (vyom test)")
 
     def _on_run_finished(self, code: int, stdout: str, stderr: str, elapsed_ms: float):
         self.running_proc = None

@@ -359,7 +359,7 @@ impl VM {
         for (idx, val) in locals.iter().enumerate() {
             if let Some(name) = code.local_names.get(&idx) {
                 locals_json.push(format!(
-                    "\"{}\":\"{}\"",
+                    "{}:{}",
                     json_escape_str(name),
                     json_escape_str(&val.to_repr())
                 ));
@@ -372,7 +372,7 @@ impl VM {
             if let Some(v) = self.globals.get(k) {
                 if !matches!(v, Value::Builtin(_)) {
                     globals_json.push(format!(
-                        "\"{}\":\"{}\"",
+                        "{}:{}",
                         json_escape_str(k),
                         json_escape_str(&v.to_repr())
                     ));
@@ -383,7 +383,7 @@ impl VM {
             .call_stack
             .iter()
             .rev()
-            .map(|f| format!("\"{}\"", json_escape_str(f)))
+            .map(|f| json_escape_str(f))
             .collect();
 
         println!(
