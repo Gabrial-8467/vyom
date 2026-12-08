@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Vyom Desktop IDE — GTK4 + Libadwaita + GtkSourceView 5."""
+"""Vyom Desktop IDE — VS Code-inspired GTK4 + Libadwaita + GtkSourceView 5 IDE."""
 
 import json
 import os
@@ -28,94 +28,161 @@ GtkSource.init()
 
 CSS = """
 window, .background {
-    background-color: #161822;
-    color: #e2e8f0;
+    background-color: #16121f;
+    color: #e2ddf0;
 }
-headerbar {
-    background-color: #1c1f2e;
-    border-bottom: 1px solid #2b3048;
-    min-height: 44px;
+.vscode-titlebar {
+    background-color: #14101c;
+    border-bottom: 1px solid #2b233a;
+    min-height: 36px;
+    padding: 0 6px;
+}
+.titlebar-menu-btn {
+    padding: 3px 8px;
+    border-radius: 4px;
+    font-size: 12.5px;
+    color: #cfc7e6;
+}
+.titlebar-menu-btn:hover {
+    background-color: #262033;
+    color: #ffffff;
+}
+.workspace-pill {
+    background-color: #201a2c;
+    border: 1px solid #312844;
+    border-radius: 6px;
+    padding: 2px 14px;
+    font-size: 12.5px;
+    color: #bfb7d6;
+}
+.workspace-pill:hover {
+    background-color: #282038;
+    border-color: #4c3d6b;
+    color: #ffffff;
+}
+.quick-open-box {
+    background-color: #1c1726;
+    padding: 8px;
+}
+.activity-bar {
+    background-color: #14101c;
+    border-right: 1px solid #2b233a;
+    min-width: 48px;
+}
+.activity-btn {
+    border-radius: 0px;
+    padding: 12px 0px;
+    border-left: 2px solid transparent;
+    color: #7e7499;
+}
+.activity-btn:hover {
+    color: #e2ddf0;
+}
+.activity-btn-active {
+    border-left: 2px solid #e2ddf0;
+    color: #ffffff;
 }
 .sidebar-panel {
-    background-color: #191c28;
-    border-right: 1px solid #2b3048;
+    background-color: #181421;
+    border-right: 1px solid #2b233a;
 }
 .sidebar-header {
-    padding: 8px 10px;
+    padding: 8px 12px;
     font-weight: 700;
     font-size: 11px;
     letter-spacing: 0.08em;
-    color: #94a3b8;
+    color: #eab308;
 }
-.file-row {
-    padding: 5px 10px;
-    border-radius: 6px;
-    margin: 1px 6px;
+.tree-row {
+    padding: 3px 6px;
+    font-size: 13px;
 }
-.file-row:hover {
-    background-color: #252a3d;
+.breadcrumbs-bar {
+    background-color: #1a1624;
+    border-bottom: 1px solid #251e33;
+    padding: 3px 12px;
+    font-size: 12px;
+    color: #9c92b8;
 }
 .editor-view {
     font-family: "JetBrains Mono", "Fira Code", "Cascadia Code", "DejaVu Sans Mono", monospace;
     font-size: 11.5pt;
 }
 .minimap {
-    background-color: #141722;
-    border-left: 1px solid #23283d;
+    background-color: #16121f;
+    border-left: 1px solid #251e33;
+}
+.bottom-panel {
+    background-color: #16121f;
+    border-top: 1px solid #2b233a;
+}
+.panel-header {
+    background-color: #181421;
+    border-bottom: 1px solid #251e33;
+    padding: 2px 8px;
+}
+.panel-tab-btn {
+    padding: 5px 10px;
+    border-radius: 0px;
+    border-bottom: 2px solid transparent;
+    font-size: 12px;
+    color: #8e84a8;
+}
+.panel-tab-btn:hover {
+    color: #e2ddf0;
+}
+.panel-tab-active {
+    border-bottom: 2px solid #a855f7;
+    color: #ffffff;
+    font-weight: 600;
 }
 .output-view {
     font-family: "JetBrains Mono", "Fira Code", "DejaVu Sans Mono", monospace;
     font-size: 10.5pt;
-    background-color: #11131c;
-    color: #cbd5e1;
+    background-color: #130f1b;
+    color: #d6cff0;
     padding: 8px;
 }
-.bottom-panel {
-    background-color: #141722;
-    border-top: 1px solid #2b3048;
+.vscode-statusbar {
+    background-color: #14101c;
+    border-top: 1px solid #2b233a;
+    padding: 2px 10px;
+    font-size: 11.5px;
+    color: #a99ec4;
+    min-height: 24px;
 }
-.statusbar {
-    background-color: #1b1e2d;
-    border-top: 1px solid #2b3048;
-    padding: 4px 12px;
-    font-size: 12px;
-    color: #94a3b8;
+.status-pill-btn {
+    padding: 1px 6px;
+    border-radius: 3px;
+    font-size: 11.5px;
 }
 .diag-ok {
     color: #4ade80;
-    font-weight: 600;
 }
 .diag-err {
     color: #f87171;
     font-weight: 600;
 }
 .find-bar {
-    background-color: #1e2233;
-    border-bottom: 1px solid #2b3048;
+    background-color: #201a2c;
+    border-bottom: 1px solid #2b233a;
     padding: 6px 10px;
 }
 .dbg-toolbar {
-    background-color: #1b1e2d;
-    border-bottom: 1px solid #2b3048;
+    background-color: #1a1624;
+    border-bottom: 1px solid #2b233a;
     padding: 4px 8px;
 }
+tabbar {
+    background-color: #14101c;
+    border-bottom: 1px solid #251e33;
+}
 tabbar tab {
-    min-height: 34px;
-}
-.ide-menubar {
-    background-color: #191c28;
-    border-bottom: 1px solid #2b3048;
-    padding: 2px 8px;
-}
-.ide-menu-btn {
-    padding: 4px 10px;
-    border-radius: 5px;
-    font-weight: 500;
+    min-height: 32px;
 }
 """
 
 SKIP_DIRS = {".git", "target", "node_modules", "__pycache__", ".venv", "venv"}
-LINE_RE = re.compile(r"(?:line|Line)\s+(\d+)")
 DBG_PREFIX = "@@VYOM_DBG@@ "
 SESSION_PATH = Path.home() / ".config" / "vyom" / "ide.json"
 PAIRS = {"(": ")", "{": "}", "[": "]", '"': '"', "'": "'"}
@@ -148,6 +215,15 @@ def path_to_uri(path: Path | None, fallback_id: int = 0) -> str:
     if path is not None:
         return path.resolve().as_uri()
     return f"file:///untitled_{fallback_id}.vyom"
+
+
+class FileNode(GObject.Object):
+    """Tree node representing a file or folder in the Explorer."""
+
+    def __init__(self, path: Path, is_dir: bool):
+        super().__init__()
+        self.path = path
+        self.is_dir = is_dir
 
 
 class LspClient:
@@ -336,16 +412,11 @@ class VyomCompletionProvider(GObject.Object, GtkSource.CompletionProvider):
 
         if tab is not None:
             it = tab.buffer.get_iter_at_mark(tab.buffer.get_insert())
-            lsp_items = self.window.lsp.completion(
-                tab.uri(), it.get_line(), it.get_line_offset()
-            )
-            for item in lsp_items:
+            for item in self.window.lsp.completion(tab.uri(), it.get_line(), it.get_line_offset()):
                 lbl = item.get("label", "")
                 if lbl and lbl not in seen and lbl.startswith(word):
                     seen.add(lbl)
                     items.append((lbl, item.get("detail", "")))
-
-            # Also include local identifiers from current file
             for ident in set(re.findall(r"\b[A-Za-z_][A-Za-z0-9_]*\b", tab.get_text())):
                 if ident not in seen and ident.startswith(word) and ident != word:
                     seen.add(ident)
@@ -408,9 +479,7 @@ class EditorTab:
         if window.style_scheme is not None:
             self.buffer.set_style_scheme(window.style_scheme)
 
-        self.error_tag = self.buffer.create_tag(
-            "diag-error", underline=4, background="#3b1820"
-        )
+        self.error_tag = self.buffer.create_tag("diag-error", underline=4, background="#3b1820")
         self.bp_tag = self.buffer.create_tag("breakpoint-line", background="#3b1d2e")
         self.dbg_line_tag = self.buffer.create_tag("debug-current-line", background="#3f3618")
 
@@ -433,13 +502,12 @@ class EditorTab:
         self.view.set_top_margin(8)
         self.view.set_bottom_margin(8)
         self.view.add_css_class("editor-view")
+        self.view.add_css_class(f"editor-tab-{self._id}")
         self.view.set_has_tooltip(True)
         self.view.connect("query-tooltip", self._on_query_tooltip)
 
-        completion = self.view.get_completion()
-        completion.add_provider(window.completion_provider)
+        self.view.get_completion().add_provider(window.completion_provider)
 
-        # Auto-close pairs & Ctrl+Click definition
         key_ctrl = Gtk.EventControllerKey()
         key_ctrl.connect("key-pressed", self._on_view_key_pressed)
         self.view.add_controller(key_ctrl)
@@ -450,19 +518,24 @@ class EditorTab:
         self.view.add_controller(click_ctrl)
 
         self.font_css_provider = Gtk.CssProvider()
-        self.view.get_style_context().add_provider(
-            self.font_css_provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1
+        Gtk.StyleContext.add_provider_for_display(
+            Gdk.Display.get_default(),
+            self.font_css_provider,
+            Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1,
         )
         self.apply_font_size()
 
         self.scrolled = Gtk.ScrolledWindow()
         self.scrolled.set_hexpand(True)
         self.scrolled.set_vexpand(True)
+        self.scrolled.set_min_content_width(180)
+        self.scrolled.set_min_content_height(120)
         self.scrolled.set_child(self.view)
 
         self.minimap = GtkSource.Map()
         self.minimap.set_view(self.view)
         self.minimap.add_css_class("minimap")
+        self.minimap.set_hexpand(False)
         self.minimap.set_size_request(95, -1)
 
         self.container = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
@@ -471,9 +544,7 @@ class EditorTab:
 
         self.search_settings = GtkSource.SearchSettings()
         self.search_settings.set_wrap_around(True)
-        self.search_context = GtkSource.SearchContext.new(
-            self.buffer, self.search_settings
-        )
+        self.search_context = GtkSource.SearchContext.new(self.buffer, self.search_settings)
         self.search_context.set_highlight(True)
 
         self.buffer.connect("changed", self._on_changed)
@@ -493,17 +564,14 @@ class EditorTab:
         return self.buffer.get_text(start, end, True)
 
     def set_text_preserve_cursor(self, new_text: str):
-        mark = self.buffer.get_insert()
-        it = self.buffer.get_iter_at_mark(mark)
-        line = it.get_line()
-        col = it.get_line_offset()
+        it = self.buffer.get_iter_at_mark(self.buffer.get_insert())
+        line, col = it.get_line(), it.get_line_offset()
         self.buffer.begin_user_action()
         start, end = self.buffer.get_bounds()
         self.buffer.delete(start, end)
         self.buffer.insert(self.buffer.get_start_iter(), new_text)
         self.buffer.end_user_action()
-        line_count = self.buffer.get_line_count()
-        target_line = min(line, max(0, line_count - 1))
+        target_line = min(line, max(0, self.buffer.get_line_count() - 1))
         ok, target_it = self.buffer.get_iter_at_line_offset(target_line, 0)
         if ok:
             target_it.set_line_offset(min(col, target_it.get_chars_in_line()))
@@ -511,7 +579,7 @@ class EditorTab:
 
     def apply_font_size(self):
         self.font_css_provider.load_from_data(
-            f"textview {{ font-size: {self.font_pt:.1f}pt; }}".encode()
+            f".editor-tab-{self._id} {{ font-size: {self.font_pt:.1f}pt; }}".encode()
         )
 
     def zoom(self, delta: float):
@@ -559,8 +627,7 @@ class EditorTab:
     def toggle_comment(self):
         if self.buffer.get_has_selection():
             s_it, e_it = self.buffer.get_selection_bounds()
-            start_ln = s_it.get_line()
-            end_ln = e_it.get_line()
+            start_ln, end_ln = s_it.get_line(), e_it.get_line()
             if e_it.get_line_offset() == 0 and end_ln > start_ln:
                 end_ln -= 1
         else:
@@ -599,7 +666,6 @@ class EditorTab:
         uc = Gdk.keyval_to_unicode(keyval)
         ch = chr(uc) if uc else ""
 
-        # Skip over closing char if already ahead of cursor
         if ch in (")", "}", "]", '"', "'"):
             it = self.buffer.get_iter_at_mark(self.buffer.get_insert())
             if it.get_char() == ch:
@@ -607,39 +673,33 @@ class EditorTab:
                 self.buffer.place_cursor(it)
                 return True
 
-        # Auto-close pair
         if ch in PAIRS and not self.buffer.get_has_selection():
             it = self.buffer.get_iter_at_mark(self.buffer.get_insert())
             nxt = it.get_char()
             if not nxt.isalnum() and nxt != "_":
-                closing = PAIRS[ch]
                 self.buffer.begin_user_action()
-                self.buffer.insert(it, ch + closing)
+                self.buffer.insert(it, ch + PAIRS[ch])
                 self.buffer.end_user_action()
                 cur = self.buffer.get_iter_at_mark(self.buffer.get_insert())
                 cur.backward_char()
                 self.buffer.place_cursor(cur)
                 return True
 
-        # Backspace removes empty pair
         if keyval == Gdk.KEY_BackSpace and not self.buffer.get_has_selection():
             it = self.buffer.get_iter_at_mark(self.buffer.get_insert())
             nxt = it.get_char()
             prev_it = it.copy()
-            if prev_it.backward_char():
-                prev_ch = prev_it.get_char()
-                if PAIRS.get(prev_ch) == nxt:
-                    del_end = it.copy()
-                    del_end.forward_char()
-                    self.buffer.begin_user_action()
-                    self.buffer.delete(prev_it, del_end)
-                    self.buffer.end_user_action()
-                    return True
+            if prev_it.backward_char() and PAIRS.get(prev_it.get_char()) == nxt:
+                del_end = it.copy()
+                del_end.forward_char()
+                self.buffer.begin_user_action()
+                self.buffer.delete(prev_it, del_end)
+                self.buffer.end_user_action()
+                return True
         return False
 
     def _on_view_clicked(self, gesture, _n_press, x, y):
-        state = gesture.get_current_event_state()
-        if state & Gdk.ModifierType.CONTROL_MASK:
+        if gesture.get_current_event_state() & Gdk.ModifierType.CONTROL_MASK:
             bx, by = self.view.window_to_buffer_coords(Gtk.TextWindowType.WIDGET, int(x), int(y))
             ok, it = self.view.get_iter_at_location(bx, by)
             if ok:
@@ -685,11 +745,11 @@ class EditorTab:
 
 
 class VyomIdeWindow(Adw.ApplicationWindow):
-    """Main Vyom IDE window."""
+    """Main VS Code-style Vyom IDE window."""
 
     def __init__(self, app: Adw.Application, initial_target: str | None):
         super().__init__(application=app, title="Vyom IDE")
-        self.set_default_size(1360, 860)
+        self.set_default_size(1400, 880)
 
         self.vyom_bin = find_vyom_bin()
         self.vyom_lang, self.style_scheme = self._init_gtksource()
@@ -701,8 +761,9 @@ class VyomIdeWindow(Adw.ApplicationWindow):
         self.debug_proc: subprocess.Popen | None = None
         self.debug_tab: EditorTab | None = None
 
-        session = self._load_session() if not initial_target else {}
-        self.auto_save: bool = bool(self._load_session().get("auto_save", False))
+        session = self._load_session()
+        self.auto_save: bool = bool(session.get("auto_save", False))
+
         target_path = Path(initial_target).resolve() if initial_target else None
         if target_path and target_path.is_dir():
             self.workspace_dir: Path | None = target_path
@@ -724,7 +785,9 @@ class VyomIdeWindow(Adw.ApplicationWindow):
             if pos := session.get("right_paned"):
                 self.right_paned.set_position(pos)
             if "sidebar_visible" in session:
-                self.sidebar_btn.set_active(bool(session["sidebar_visible"]))
+                self._set_sidebar_visible(bool(session["sidebar_visible"]))
+            if "panel_visible" in session:
+                self._set_panel_visible(bool(session["panel_visible"]))
 
         self.refresh_file_tree()
 
@@ -768,6 +831,11 @@ class VyomIdeWindow(Adw.ApplicationWindow):
             "replace": lambda *_: self.toggle_find_bar(True, show_replace=True),
             "comment": lambda *_: self.current_tab().toggle_comment() if self.current_tab() else None,
             "format": lambda *_: self.format_current(),
+            "toggle-sidebar": lambda *_: self._set_sidebar_visible(not self.sidebar_box.get_visible()),
+            "toggle-panel": lambda *_: self._set_panel_visible(not self.bottom_box.get_visible()),
+            "run": lambda *_: self.run_current(),
+            "debug": lambda *_: self.start_debug(),
+            "breakpoint": lambda *_: self.toggle_breakpoint_current(),
             "shortcuts": lambda *_: self.show_shortcuts_dialog(),
             "about": lambda *_: self.show_about_dialog(),
         }
@@ -790,43 +858,7 @@ class VyomIdeWindow(Adw.ApplicationWindow):
             for tab in list(self.tabs_by_page.values()):
                 if tab.dirty and tab.path is not None:
                     self._write_tab(tab)
-        self.run_status_label.set_text(f"Auto Save: {'On' if enabled else 'Off'}")
-
-    def _build_menubar(self) -> Gtk.Box:
-        bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
-        bar.add_css_class("ide-menubar")
-
-        file_menu = Gio.Menu()
-        file_menu.append("New File (Ctrl+N)", "win.new")
-        file_menu.append("Open File... (Ctrl+O)", "win.open")
-        file_menu.append("Open Folder... (Ctrl+Shift+O)", "win.open-folder")
-        file_menu.append("Save (Ctrl+S)", "win.save")
-        file_menu.append("Auto Save", "win.auto-save")
-        file_menu.append("Close Tab (Ctrl+W)", "win.close-tab")
-        file_menu.append("Quit (Ctrl+Q)", "win.quit")
-
-        edit_menu = Gio.Menu()
-        edit_menu.append("Undo (Ctrl+Z)", "win.undo")
-        edit_menu.append("Redo (Ctrl+Shift+Z)", "win.redo")
-        edit_menu.append("Cut (Ctrl+X)", "win.cut")
-        edit_menu.append("Copy (Ctrl+C)", "win.copy")
-        edit_menu.append("Paste (Ctrl+V)", "win.paste")
-        edit_menu.append("Find (Ctrl+F)", "win.find")
-        edit_menu.append("Replace (Ctrl+H)", "win.replace")
-        edit_menu.append("Toggle Comment (Ctrl+/)", "win.comment")
-        edit_menu.append("Format Code", "win.format")
-
-        help_menu = Gio.Menu()
-        help_menu.append("Keyboard Shortcuts", "win.shortcuts")
-        help_menu.append("About Vyom IDE", "win.about")
-
-        for title, model in (("File", file_menu), ("Edit", edit_menu), ("Help", help_menu)):
-            btn = Gtk.MenuButton(label=title, menu_model=model)
-            btn.set_has_frame(False)
-            btn.add_css_class("ide-menu-btn")
-            bar.append(btn)
-
-        return bar
+        self.status_autosave.set_text(f"Auto Save: {'On' if enabled else 'Off'}")
 
     def _edit_action(self, op: str):
         tab = self.current_tab()
@@ -854,6 +886,8 @@ class VyomIdeWindow(Adw.ApplicationWindow):
             "Ctrl+Shift+O — Open Folder\n"
             "Ctrl+S — Save File\n"
             "Ctrl+W — Close Tab\n"
+            "Ctrl+B — Toggle Explorer Sidebar\n"
+            "Ctrl+J — Toggle Bottom Panel\n"
             "Ctrl+F / Ctrl+H — Find / Replace\n"
             "Ctrl+/ — Toggle Comment\n"
             "F5 / Ctrl+R — Run File\n"
@@ -869,90 +903,226 @@ class VyomIdeWindow(Adw.ApplicationWindow):
     def show_about_dialog(self):
         dlg = Adw.AlertDialog.new(
             "About Vyom IDE",
-            "Vyom IDE v1.0.0\nNative GTK4 + Libadwaita IDE for the Vyom programming language.",
+            "Vyom IDE v1.0.0\nVS Code-inspired native GTK4 + Libadwaita IDE for Vyom.",
         )
         dlg.add_response("ok", "Close")
         dlg.present(self)
+
+    def _build_titlebar(self) -> Gtk.WindowHandle:
+        handle = Gtk.WindowHandle()
+        bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        bar.add_css_class("vscode-titlebar")
+
+        # Left: App mark + File / Edit / View / Run / Help menus
+        left = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
+        left.set_valign(Gtk.Align.CENTER)
+        left.set_hexpand(False)
+        logo = Gtk.Image.new_from_icon_name("text-x-script-symbolic")
+        logo.set_margin_start(6)
+        logo.set_margin_end(6)
+        left.append(logo)
+
+        file_menu = Gio.Menu()
+        file_menu.append("New File (Ctrl+N)", "win.new")
+        file_menu.append("Open File... (Ctrl+O)", "win.open")
+        file_menu.append("Open Folder... (Ctrl+Shift+O)", "win.open-folder")
+        file_menu.append("Save (Ctrl+S)", "win.save")
+        file_menu.append("Auto Save", "win.auto-save")
+        file_menu.append("Close Tab (Ctrl+W)", "win.close-tab")
+        file_menu.append("Quit (Ctrl+Q)", "win.quit")
+
+        edit_menu = Gio.Menu()
+        edit_menu.append("Undo (Ctrl+Z)", "win.undo")
+        edit_menu.append("Redo (Ctrl+Shift+Z)", "win.redo")
+        edit_menu.append("Cut (Ctrl+X)", "win.cut")
+        edit_menu.append("Copy (Ctrl+C)", "win.copy")
+        edit_menu.append("Paste (Ctrl+V)", "win.paste")
+        edit_menu.append("Find (Ctrl+F)", "win.find")
+        edit_menu.append("Replace (Ctrl+H)", "win.replace")
+        edit_menu.append("Toggle Comment (Ctrl+/)", "win.comment")
+        edit_menu.append("Format Code", "win.format")
+
+        view_menu = Gio.Menu()
+        view_menu.append("Toggle Sidebar (Ctrl+B)", "win.toggle-sidebar")
+        view_menu.append("Toggle Bottom Panel (Ctrl+J)", "win.toggle-panel")
+
+        run_menu = Gio.Menu()
+        run_menu.append("Run File (F5)", "win.run")
+        run_menu.append("Start Debugging (Shift+F5)", "win.debug")
+        run_menu.append("Toggle Breakpoint (F9)", "win.breakpoint")
+
+        help_menu = Gio.Menu()
+        help_menu.append("Keyboard Shortcuts", "win.shortcuts")
+        help_menu.append("About Vyom IDE", "win.about")
+
+        for title, model in (
+            ("File", file_menu),
+            ("Edit", edit_menu),
+            ("View", view_menu),
+            ("Run", run_menu),
+            ("Help", help_menu),
+        ):
+            btn = Gtk.MenuButton(label=title, menu_model=model)
+            btn.set_has_frame(False)
+            btn.add_css_class("titlebar-menu-btn")
+            left.append(btn)
+
+        bar.append(left)
+
+        # Center: VS Code Command Center / Quick Open search bar
+        pill_wrap = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+        pill_wrap.set_hexpand(True)
+        pill_wrap.set_halign(Gtk.Align.CENTER)
+        pill_wrap.set_valign(Gtk.Align.CENTER)
+
+        self.command_center_btn = Gtk.Button()
+        self.command_center_btn.add_css_class("workspace-pill")
+        self.command_center_btn.set_tooltip_text("Quick Open (Ctrl+P) / Commands (Ctrl+Shift+P)")
+        pill_inner = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        pill_inner.append(Gtk.Image.new_from_icon_name("system-search-symbolic"))
+        self.workspace_pill = Gtk.Label(
+            label=self.workspace_dir.name if self.workspace_dir else "Search files or >commands (Ctrl+P)"
+        )
+        self.workspace_pill.set_ellipsize(3)
+        self.workspace_pill.set_width_chars(24)
+        self.workspace_pill.set_max_width_chars(40)
+        pill_inner.append(self.workspace_pill)
+        self.command_center_btn.set_child(pill_inner)
+        self.command_center_btn.connect("clicked", lambda *_: self.open_command_center(""))
+        pill_wrap.append(self.command_center_btn)
+        bar.append(pill_wrap)
+
+        # Quick Open Popover anchored to Command Center
+        self.quick_popover = Gtk.Popover()
+        self.quick_popover.set_parent(self.command_center_btn)
+        self.quick_popover.set_size_request(520, 340)
+        qp_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        qp_box.add_css_class("quick-open-box")
+        self.quick_entry = Gtk.SearchEntry()
+        self.quick_entry.set_placeholder_text("Search files by name, :line, or >command...")
+        self.quick_entry.connect("search-changed", lambda *_: self._refresh_quick_open())
+        self.quick_entry.connect("activate", lambda *_: self._activate_first_quick_item())
+        qp_box.append(self.quick_entry)
+        self.quick_list = Gtk.ListBox()
+        self.quick_list.connect("row-activated", self._on_quick_row_activated)
+        qp_scroll = Gtk.ScrolledWindow()
+        qp_scroll.set_vexpand(True)
+        qp_scroll.set_child(self.quick_list)
+        qp_box.append(qp_scroll)
+        self.quick_popover.set_child(qp_box)
+
+        # Right: Run, Debug, Layout toggles, WindowControls
+        right = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        right.set_valign(Gtk.Align.CENTER)
+        right.set_hexpand(False)
+
+        self.run_btn = Gtk.Button(icon_name="media-playback-start-symbolic")
+        self.run_btn.add_css_class("flat")
+        self.run_btn.set_tooltip_text("Run File (F5 / Ctrl+R)")
+        self.run_btn.connect("clicked", lambda *_: self.run_current())
+        right.append(self.run_btn)
+
+        self.debug_btn = Gtk.Button(icon_name="system-run-symbolic")
+        self.debug_btn.add_css_class("flat")
+        self.debug_btn.set_tooltip_text("Debug File (Shift+F5)")
+        self.debug_btn.connect("clicked", lambda *_: self.start_debug())
+        right.append(self.debug_btn)
+
+        self.stop_btn = Gtk.Button(icon_name="media-playback-stop-symbolic")
+        self.stop_btn.add_css_class("flat")
+        self.stop_btn.set_tooltip_text("Stop Running / Debugging")
+        self.stop_btn.set_sensitive(False)
+        self.stop_btn.connect("clicked", lambda *_: self.stop_all())
+        right.append(self.stop_btn)
+
+        self.tb_sidebar_btn = Gtk.ToggleButton(icon_name="sidebar-show-symbolic")
+        self.tb_sidebar_btn.add_css_class("flat")
+        self.tb_sidebar_btn.set_active(True)
+        self.tb_sidebar_btn.set_tooltip_text("Toggle Primary Side Bar (Ctrl+B)")
+        self.tb_sidebar_btn.connect("toggled", lambda b: self._set_sidebar_visible(b.get_active()))
+        right.append(self.tb_sidebar_btn)
+
+        self.tb_panel_btn = Gtk.ToggleButton(icon_name="view-dual-symbolic")
+        self.tb_panel_btn.add_css_class("flat")
+        self.tb_panel_btn.set_active(True)
+        self.tb_panel_btn.set_tooltip_text("Toggle Bottom Panel (Ctrl+J)")
+        self.tb_panel_btn.connect("toggled", lambda b: self._set_panel_visible(b.get_active()))
+        right.append(self.tb_panel_btn)
+
+        win_ctrl = Gtk.WindowControls(side=Gtk.PackType.END)
+        right.append(win_ctrl)
+        bar.append(right)
+
+        handle.set_child(bar)
+        return handle
 
     def _build_ui(self):
         root_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self.set_content(root_box)
 
-        # HeaderBar
-        header = Adw.HeaderBar()
-        subtitle = str(self.workspace_dir) if self.workspace_dir else "No folder opened"
-        self.title_widget = Adw.WindowTitle.new("Vyom IDE", subtitle)
-        header.set_title_widget(self.title_widget)
+        root_box.append(self._build_titlebar())
 
-        self.sidebar_btn = Gtk.ToggleButton(icon_name="sidebar-show-symbolic")
-        self.sidebar_btn.set_active(True)
-        self.sidebar_btn.set_tooltip_text("Toggle Explorer (Ctrl+B)")
-        self.sidebar_btn.connect("toggled", self._on_toggle_sidebar)
-        header.pack_start(self.sidebar_btn)
+        # Body: Activity Bar | Main Paned (Sidebar | Editor + Bottom Panel)
+        body_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+        body_box.set_vexpand(True)
+        root_box.append(body_box)
 
-        for icon, tip, cb in (
-            ("document-new-symbolic", "New File (Ctrl+N)", lambda *_: self.new_tab()),
-            ("document-open-symbolic", "Open File (Ctrl+O)", lambda *_: self.prompt_open_file()),
-            ("folder-open-symbolic", "Open Folder (Ctrl+Shift+O)", lambda *_: self.prompt_open_folder()),
-            ("document-save-symbolic", "Save (Ctrl+S)", lambda *_: self.save_current()),
-        ):
-            btn = Gtk.Button(icon_name=icon)
-            btn.set_tooltip_text(tip)
-            btn.connect("clicked", cb)
-            header.pack_start(btn)
+        # Far-left VS Code Activity Bar
+        act_bar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        act_bar.add_css_class("activity-bar")
 
-        # Right side actions
-        self.run_btn = Gtk.Button()
-        run_box = Gtk.Box(spacing=6)
-        run_box.append(Gtk.Image.new_from_icon_name("media-playback-start-symbolic"))
-        run_box.append(Gtk.Label(label="Run"))
-        self.run_btn.set_child(run_box)
-        self.run_btn.add_css_class("suggested-action")
-        self.run_btn.set_tooltip_text("Run Vyom File (F5 / Ctrl+R)")
-        self.run_btn.connect("clicked", lambda *_: self.run_current())
-        header.pack_end(self.run_btn)
+        self.act_explorer_btn = Gtk.Button(icon_name="folder-open-symbolic")
+        self.act_explorer_btn.add_css_class("flat")
+        self.act_explorer_btn.add_css_class("activity-btn")
+        self.act_explorer_btn.add_css_class("activity-btn-active")
+        self.act_explorer_btn.set_tooltip_text("Explorer (Ctrl+B)")
+        self.act_explorer_btn.connect("clicked", lambda *_: self._switch_sidebar("explorer"))
+        act_bar.append(self.act_explorer_btn)
 
-        self.debug_btn = Gtk.Button(icon_name="system-run-symbolic")
-        self.debug_btn.set_tooltip_text("Debug Vyom File (Shift+F5)")
-        self.debug_btn.connect("clicked", lambda *_: self.start_debug())
-        header.pack_end(self.debug_btn)
+        self.act_search_btn = Gtk.Button(icon_name="system-search-symbolic")
+        self.act_search_btn.add_css_class("flat")
+        self.act_search_btn.add_css_class("activity-btn")
+        self.act_search_btn.set_tooltip_text("Search (Ctrl+Shift+F)")
+        self.act_search_btn.connect("clicked", lambda *_: self.focus_sidebar_search())
+        act_bar.append(self.act_search_btn)
 
-        self.bp_btn = Gtk.Button(icon_name="media-record-symbolic")
-        self.bp_btn.set_tooltip_text("Toggle Breakpoint on Current Line (F9)")
-        self.bp_btn.connect("clicked", lambda *_: self.toggle_breakpoint_current())
-        header.pack_end(self.bp_btn)
+        self.act_debug_btn = Gtk.Button(icon_name="system-run-symbolic")
+        self.act_debug_btn.add_css_class("flat")
+        self.act_debug_btn.add_css_class("activity-btn")
+        self.act_debug_btn.set_tooltip_text("Run and Debug")
+        self.act_debug_btn.connect("clicked", lambda *_: self._switch_sidebar("debug"))
+        act_bar.append(self.act_debug_btn)
 
-        self.stop_btn = Gtk.Button(icon_name="media-playback-stop-symbolic")
-        self.stop_btn.set_tooltip_text("Stop Running / Debugging")
-        self.stop_btn.set_sensitive(False)
-        self.stop_btn.add_css_class("destructive-action")
-        self.stop_btn.connect("clicked", lambda *_: self.stop_all())
-        header.pack_end(self.stop_btn)
+        spacer = Gtk.Box()
+        spacer.set_vexpand(True)
+        act_bar.append(spacer)
 
-        fmt_btn = Gtk.Button(icon_name="format-indent-more-symbolic")
-        fmt_btn.set_tooltip_text("Format Code")
-        fmt_btn.connect("clicked", lambda *_: self.format_current())
-        header.pack_end(fmt_btn)
+        help_act_btn = Gtk.Button(icon_name="preferences-system-symbolic")
+        help_act_btn.add_css_class("flat")
+        help_act_btn.add_css_class("activity-btn")
+        help_act_btn.set_tooltip_text("Keyboard Shortcuts")
+        help_act_btn.connect("clicked", lambda *_: self.show_shortcuts_dialog())
+        act_bar.append(help_act_btn)
 
-        find_btn = Gtk.Button(icon_name="edit-find-symbolic")
-        find_btn.set_tooltip_text("Find / Replace (Ctrl+F / Ctrl+H)")
-        find_btn.connect("clicked", lambda *_: self.toggle_find_bar(True))
-        header.pack_end(find_btn)
+        body_box.append(act_bar)
 
-        root_box.append(header)
-        root_box.append(self._build_menubar())
-
-        # Main horizontal split
+        # Main horizontal split: Sidebar | Right Area
         self.main_paned = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
+        self.main_paned.set_hexpand(True)
         self.main_paned.set_vexpand(True)
-        self.main_paned.set_position(250)
-        root_box.append(self.main_paned)
+        self.main_paned.set_position(260)
+        body_box.append(self.main_paned)
 
-        # Sidebar
+        # Sidebar Stack (Explorer / Run & Debug)
         self.sidebar_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self.sidebar_box.add_css_class("sidebar-panel")
-        self.sidebar_box.set_size_request(215, -1)
+        self.sidebar_box.set_size_request(210, -1)
 
+        self.sidebar_stack = Gtk.Stack()
+        self.sidebar_stack.set_vexpand(True)
+
+        # Explorer view
+        exp_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         sb_top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
         sb_lbl = Gtk.Label(label="EXPLORER")
         sb_lbl.set_xalign(0.0)
@@ -961,39 +1131,109 @@ class VyomIdeWindow(Adw.ApplicationWindow):
         sb_top.append(sb_lbl)
 
         for icon, tip, cb in (
-            ("document-new-symbolic", "New .vyom File in Workspace", lambda *_: self.prompt_new_file(self.workspace_dir)),
-            ("folder-new-symbolic", "New Folder in Workspace", lambda *_: self.prompt_new_folder(self.workspace_dir)),
-            ("view-refresh-symbolic", "Refresh Files", lambda *_: self.refresh_file_tree()),
+            ("document-new-symbolic", "New .vyom File", lambda *_: self.prompt_new_file(self.workspace_dir)),
+            ("folder-new-symbolic", "New Folder", lambda *_: self.prompt_new_folder(self.workspace_dir)),
+            ("view-refresh-symbolic", "Refresh Explorer", lambda *_: self.refresh_file_tree()),
         ):
             b = Gtk.Button(icon_name=icon)
             b.add_css_class("flat")
             b.set_tooltip_text(tip)
             b.connect("clicked", cb)
             sb_top.append(b)
-        self.sidebar_box.append(sb_top)
+        exp_box.append(sb_top)
 
-        self.filter_entry = Gtk.SearchEntry()
-        self.filter_entry.set_placeholder_text("Filter .vyom files...")
-        self.filter_entry.set_margin_start(8)
-        self.filter_entry.set_margin_end(8)
-        self.filter_entry.set_margin_bottom(6)
-        self.filter_entry.connect("search-changed", lambda *_: self.refresh_file_tree())
-        self.sidebar_box.append(self.filter_entry)
+        self.explorer_stack = Gtk.Stack()
+        self.explorer_stack.set_vexpand(True)
 
-        sb_scroll = Gtk.ScrolledWindow()
-        sb_scroll.set_vexpand(True)
-        self.file_list = Gtk.ListBox()
-        self.file_list.set_selection_mode(Gtk.SelectionMode.SINGLE)
-        self.file_list.connect("row-activated", self._on_file_row_activated)
-        sb_scroll.set_child(self.file_list)
-        self.sidebar_box.append(sb_scroll)
+        # Empty Explorer state
+        empty_exp = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        empty_exp.set_margin_top(28)
+        empty_exp.set_margin_start(14)
+        empty_exp.set_margin_end(14)
+        elbl = Gtk.Label(label="You have not yet opened a folder.")
+        elbl.set_wrap(True)
+        elbl.set_xalign(0.0)
+        empty_exp.append(elbl)
+        open_fld_btn = Gtk.Button(label="Open Folder")
+        open_fld_btn.add_css_class("suggested-action")
+        open_fld_btn.connect("clicked", lambda *_: self.prompt_open_folder())
+        empty_exp.append(open_fld_btn)
+        self.explorer_stack.add_named(empty_exp, "empty")
 
+        # Tree Explorer state
+        tree_scroll = Gtk.ScrolledWindow()
+        tree_scroll.set_vexpand(True)
+        self.tree_list_view = Gtk.ListView()
+        self.tree_list_view.connect("activate", self._on_tree_activate)
+        tree_scroll.set_child(self.tree_list_view)
+        self.explorer_stack.add_named(tree_scroll, "tree")
+
+        exp_box.append(self.explorer_stack)
+        self.sidebar_stack.add_named(exp_box, "explorer")
+
+        # Project-wide Search Sidebar view
+        srch_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        srch_lbl = Gtk.Label(label="SEARCH")
+        srch_lbl.set_xalign(0.0)
+        srch_lbl.add_css_class("sidebar-header")
+        srch_box.append(srch_lbl)
+
+        self.ws_search_entry = Gtk.SearchEntry()
+        self.ws_search_entry.set_placeholder_text("Search across files...")
+        self.ws_search_entry.set_margin_start(10)
+        self.ws_search_entry.set_margin_end(10)
+        self.ws_search_entry.connect("activate", lambda *_: self.run_workspace_search())
+        self.ws_search_entry.connect("search-changed", lambda *_: self.run_workspace_search())
+        srch_box.append(self.ws_search_entry)
+
+        self.ws_search_status = Gtk.Label(label="")
+        self.ws_search_status.set_xalign(0.0)
+        self.ws_search_status.set_margin_start(12)
+        self.ws_search_status.add_css_class("dim-label")
+        srch_box.append(self.ws_search_status)
+
+        srch_scroll = Gtk.ScrolledWindow()
+        srch_scroll.set_vexpand(True)
+        self.ws_search_list = Gtk.ListBox()
+        self.ws_search_list.connect("row-activated", self._on_ws_search_activated)
+        srch_scroll.set_child(self.ws_search_list)
+        srch_box.append(srch_scroll)
+        self.sidebar_stack.add_named(srch_box, "search")
+
+        # Run & Debug Sidebar view
+        dbg_sb = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        dbg_sb_lbl = Gtk.Label(label="RUN AND DEBUG")
+        dbg_sb_lbl.set_xalign(0.0)
+        dbg_sb_lbl.add_css_class("sidebar-header")
+        dbg_sb.append(dbg_sb_lbl)
+
+        dbg_actions = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        dbg_actions.set_margin_start(12)
+        dbg_actions.set_margin_end(12)
+        b_run = Gtk.Button(label="Run Current File (F5)")
+        b_run.add_css_class("suggested-action")
+        b_run.connect("clicked", lambda *_: self.run_current())
+        dbg_actions.append(b_run)
+        b_dbg = Gtk.Button(label="Start Debugging (Shift+F5)")
+        b_dbg.connect("clicked", lambda *_: self.start_debug())
+        dbg_actions.append(b_dbg)
+        b_bp = Gtk.Button(label="Toggle Breakpoint (F9)")
+        b_bp.connect("clicked", lambda *_: self.toggle_breakpoint_current())
+        dbg_actions.append(b_bp)
+        dbg_sb.append(dbg_actions)
+        self.sidebar_stack.add_named(dbg_sb, "debug")
+
+        self.sidebar_box.append(self.sidebar_stack)
         self.main_paned.set_start_child(self.sidebar_box)
         self.main_paned.set_resize_start_child(False)
+        self.main_paned.set_shrink_start_child(False)
+        self.main_paned.set_shrink_end_child(False)
 
-        # Right vertical split
+        # Right vertical split: Editor | Bottom Panel
         self.right_paned = Gtk.Paned(orientation=Gtk.Orientation.VERTICAL)
         self.right_paned.set_position(540)
+        self.right_paned.set_shrink_start_child(False)
+        self.right_paned.set_shrink_end_child(False)
         self.main_paned.set_end_child(self.right_paned)
 
         editor_col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
@@ -1005,6 +1245,12 @@ class VyomIdeWindow(Adw.ApplicationWindow):
         self.tab_bar.set_view(self.tab_view)
         self.tab_bar.set_autohide(False)
         editor_col.append(self.tab_bar)
+
+        # Breadcrumbs bar
+        self.breadcrumbs_lbl = Gtk.Label(label="")
+        self.breadcrumbs_lbl.set_xalign(0.0)
+        self.breadcrumbs_lbl.add_css_class("breadcrumbs-bar")
+        editor_col.append(self.breadcrumbs_lbl)
 
         # Find & Replace Bar
         self.find_revealer = Gtk.Revealer()
@@ -1039,11 +1285,9 @@ class VyomIdeWindow(Adw.ApplicationWindow):
         self.replace_entry.set_placeholder_text("Replace with...")
         self.replace_entry.set_hexpand(True)
         self.replace_row.append(self.replace_entry)
-
         rep_btn = Gtk.Button(label="Replace")
         rep_btn.connect("clicked", lambda *_: self.replace_one())
         self.replace_row.append(rep_btn)
-
         rep_all_btn = Gtk.Button(label="Replace All")
         rep_all_btn.connect("clicked", lambda *_: self.replace_all())
         self.replace_row.append(rep_all_btn)
@@ -1075,34 +1319,61 @@ class VyomIdeWindow(Adw.ApplicationWindow):
         welcome.set_child(welcome_btns)
 
         self.editor_stack = Gtk.Stack()
+        self.editor_stack.set_vexpand(True)
+        self.editor_stack.set_hexpand(True)
         self.editor_stack.add_named(welcome, "welcome")
         self.editor_stack.add_named(editor_col, "tabs")
         self.editor_stack.set_visible_child_name("welcome")
         self.right_paned.set_start_child(self.editor_stack)
 
-        # Bottom panel
-        bottom_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        bottom_box.add_css_class("bottom-panel")
-        self.bottom_notebook = Gtk.Notebook()
-        self.bottom_notebook.set_vexpand(True)
+        # Bottom panel (Problems | Output | Debugger)
+        self.bottom_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.bottom_box.add_css_class("bottom-panel")
+        self.bottom_box.set_size_request(-1, 140)
 
-        # 0: Output tab
-        out_wrap = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        out_toolbar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        out_toolbar.set_margin_start(8)
-        out_toolbar.set_margin_end(8)
-        out_toolbar.set_margin_top(4)
-        out_toolbar.set_margin_bottom(4)
-        self.run_status_label = Gtk.Label(label="Ready")
-        self.run_status_label.set_xalign(0.0)
+        panel_header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        panel_header.add_css_class("panel-header")
+        self.panel_tab_btns: list[Gtk.Button] = []
+        for idx, title in enumerate(("Problems", "Output", "Debugger")):
+            pb = Gtk.Button(label=title)
+            pb.add_css_class("flat")
+            pb.add_css_class("panel-tab-btn")
+            if idx == 1:
+                pb.add_css_class("panel-tab-active")
+            pb.connect("clicked", lambda _b, i=idx: self._select_bottom_tab(i))
+            panel_header.append(pb)
+            self.panel_tab_btns.append(pb)
+
+        self.run_status_label = Gtk.Label(label="")
+        self.run_status_label.set_xalign(1.0)
         self.run_status_label.set_hexpand(True)
-        out_toolbar.append(self.run_status_label)
-        clear_out = Gtk.Button(label="Clear")
-        clear_out.add_css_class("flat")
-        clear_out.connect("clicked", lambda *_: self.output_buf.set_text(""))
-        out_toolbar.append(clear_out)
-        out_wrap.append(out_toolbar)
+        self.run_status_label.set_margin_end(8)
+        panel_header.append(self.run_status_label)
 
+        clear_btn = Gtk.Button(icon_name="edit-clear-all-symbolic")
+        clear_btn.add_css_class("flat")
+        clear_btn.set_tooltip_text("Clear Output")
+        clear_btn.connect("clicked", lambda *_: self.output_buf.set_text(""))
+        panel_header.append(clear_btn)
+
+        close_panel_btn = Gtk.Button(icon_name="window-close-symbolic")
+        close_panel_btn.add_css_class("flat")
+        close_panel_btn.set_tooltip_text("Close Panel (Ctrl+J)")
+        close_panel_btn.connect("clicked", lambda *_: self._set_panel_visible(False))
+        panel_header.append(close_panel_btn)
+        self.bottom_box.append(panel_header)
+
+        self.bottom_stack = Gtk.Stack()
+        self.bottom_stack.set_vexpand(True)
+
+        # 0: Problems
+        self.problems_list = Gtk.ListBox()
+        self.problems_list.connect("row-activated", self._on_problem_activated)
+        prob_scroll = Gtk.ScrolledWindow()
+        prob_scroll.set_child(self.problems_list)
+        self.bottom_stack.add_named(prob_scroll, "0")
+
+        # 1: Output
         self.output_buf = Gtk.TextBuffer()
         self.output_err_tag = self.output_buf.create_tag("stderr", foreground="#f87171")
         self.output_meta_tag = self.output_buf.create_tag("meta", foreground="#60a5fa")
@@ -1111,20 +1382,10 @@ class VyomIdeWindow(Adw.ApplicationWindow):
         self.output_view.set_monospace(True)
         self.output_view.add_css_class("output-view")
         out_scroll = Gtk.ScrolledWindow()
-        out_scroll.set_vexpand(True)
         out_scroll.set_child(self.output_view)
-        out_wrap.append(out_scroll)
-        self.bottom_notebook.append_page(out_wrap, Gtk.Label(label="Output"))
+        self.bottom_stack.add_named(out_scroll, "1")
 
-        # 1: Problems tab
-        self.problems_list = Gtk.ListBox()
-        self.problems_list.connect("row-activated", self._on_problem_activated)
-        prob_scroll = Gtk.ScrolledWindow()
-        prob_scroll.set_vexpand(True)
-        prob_scroll.set_child(self.problems_list)
-        self.bottom_notebook.append_page(prob_scroll, Gtk.Label(label="Problems"))
-
-        # 2: Debugger tab
+        # 2: Debugger
         dbg_wrap = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         dbg_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         dbg_bar.add_css_class("dbg-toolbar")
@@ -1141,7 +1402,6 @@ class VyomIdeWindow(Adw.ApplicationWindow):
             b.connect("clicked", lambda _b, c=cmd: self.send_debug_cmd(c))
             dbg_bar.append(b)
             self.dbg_btns.append(b)
-
         self.dbg_status_lbl = Gtk.Label(label="Not debugging")
         self.dbg_status_lbl.set_xalign(1.0)
         self.dbg_status_lbl.set_hexpand(True)
@@ -1151,7 +1411,8 @@ class VyomIdeWindow(Adw.ApplicationWindow):
         dbg_split = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
         dbg_split.set_vexpand(True)
         dbg_split.set_position(450)
-
+        dbg_split.set_shrink_start_child(False)
+        dbg_split.set_shrink_end_child(False)
         self.dbg_vars_buf = Gtk.TextBuffer()
         vars_tv = Gtk.TextView.new_with_buffer(self.dbg_vars_buf)
         vars_tv.set_editable(False)
@@ -1169,32 +1430,256 @@ class VyomIdeWindow(Adw.ApplicationWindow):
         stack_sc = Gtk.ScrolledWindow()
         stack_sc.set_child(stack_tv)
         dbg_split.set_end_child(stack_sc)
-
         dbg_wrap.append(dbg_split)
-        self.bottom_notebook.append_page(dbg_wrap, Gtk.Label(label="Debugger"))
+        self.bottom_stack.add_named(dbg_wrap, "2")
 
-        bottom_box.append(self.bottom_notebook)
-        self.right_paned.set_end_child(bottom_box)
+        self.bottom_stack.set_visible_child_name("1")
+        self.bottom_box.append(self.bottom_stack)
+        self.right_paned.set_end_child(self.bottom_box)
         self.right_paned.set_resize_end_child(False)
 
-        # Status bar
-        status_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=16)
-        status_bar.add_css_class("statusbar")
+        # VS Code-style Status Bar
+        status_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        status_bar.add_css_class("vscode-statusbar")
+
+        self.status_diag_btn = Gtk.Button(label="⊗ 0  ⚠ 0")
+        self.status_diag_btn.add_css_class("flat")
+        self.status_diag_btn.add_css_class("status-pill-btn")
+        self.status_diag_btn.add_css_class("diag-ok")
+        self.status_diag_btn.connect(
+            "clicked", lambda *_: (self._set_panel_visible(True), self._select_bottom_tab(0))
+        )
+        status_bar.append(self.status_diag_btn)
+
+        self.status_autosave = Gtk.Label(
+            label=f"Auto Save: {'On' if self.auto_save else 'Off'}"
+        )
+        status_bar.append(self.status_autosave)
+
         self.status_file = Gtk.Label(label="")
         self.status_file.set_xalign(0.0)
         self.status_file.set_hexpand(True)
         self.status_file.set_ellipsize(3)
         status_bar.append(self.status_file)
 
-        self.status_diag = Gtk.Label(label="✓ 0 problems")
-        self.status_diag.add_css_class("diag-ok")
-        status_bar.append(self.status_diag)
-
         self.status_pos = Gtk.Label(label="Ln 1, Col 1")
         status_bar.append(self.status_pos)
-
-        status_bar.append(Gtk.Label(label="Vyom • UTF-8"))
+        status_bar.append(Gtk.Label(label="Spaces: 4"))
+        status_bar.append(Gtk.Label(label="UTF-8"))
+        status_bar.append(Gtk.Label(label="LF"))
+        status_bar.append(Gtk.Label(label="{ } Vyom"))
         root_box.append(status_bar)
+
+    def open_command_center(self, prefix: str = ""):
+        self.quick_entry.set_text(prefix)
+        self.quick_popover.popup()
+        self.quick_entry.grab_focus()
+        if prefix:
+            self.quick_entry.set_position(-1)
+        self._refresh_quick_open()
+
+    def _quick_commands(self) -> list[tuple[str, str, callable]]:
+        return [
+            ("> File: New File", "Ctrl+N", lambda: self.new_tab()),
+            ("> File: Open File...", "Ctrl+O", lambda: self.prompt_open_file()),
+            ("> File: Open Folder...", "Ctrl+Shift+O", lambda: self.prompt_open_folder()),
+            ("> File: Save", "Ctrl+S", lambda: self.save_current()),
+            ("> File: Toggle Auto Save", "", lambda: self.activate_action("auto-save", None)),
+            ("> Run: Run File", "F5", lambda: self.run_current()),
+            ("> Run: Start Debugging", "Shift+F5", lambda: self.start_debug()),
+            ("> Edit: Format Code", "", lambda: self.format_current()),
+            ("> Edit: Find", "Ctrl+F", lambda: self.toggle_find_bar(True, False)),
+            ("> Edit: Replace", "Ctrl+H", lambda: self.toggle_find_bar(True, True)),
+            ("> View: Toggle Sidebar", "Ctrl+B", lambda: self._set_sidebar_visible(not self.sidebar_box.get_visible())),
+            ("> View: Toggle Bottom Panel", "Ctrl+J", lambda: self._set_panel_visible(not self.bottom_box.get_visible())),
+        ]
+
+    def _refresh_quick_open(self):
+        while child := self.quick_list.get_first_child():
+            self.quick_list.remove(child)
+
+        text = self.quick_entry.get_text().strip()
+
+        def add_row(title: str, subtitle: str, action_cb):
+            row = Gtk.ListBoxRow()
+            row._quick_cb = action_cb
+            box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+            box.set_margin_start(8)
+            box.set_margin_end(8)
+            box.set_margin_top(5)
+            box.set_margin_bottom(5)
+            l1 = Gtk.Label(label=title)
+            l1.set_xalign(0.0)
+            l1.set_hexpand(True)
+            l1.set_ellipsize(3)
+            box.append(l1)
+            if subtitle:
+                l2 = Gtk.Label(label=subtitle)
+                l2.add_css_class("dim-label")
+                box.append(l2)
+            row.set_child(box)
+            self.quick_list.append(row)
+
+        if text.startswith(":"):
+            num_str = text[1:].strip()
+            if num_str.isdigit() and (tab := self.current_tab()):
+                ln = int(num_str)
+                add_row(f"Go to Line {ln}", tab.title(), lambda l=ln, t=tab: t.jump_to_line(l))
+            else:
+                add_row("Type a line number (e.g. :12)", "", lambda: None)
+            return
+
+        if text.startswith(">"):
+            q = text[1:].strip().lower()
+            for name, shortcut, cb in self._quick_commands():
+                if not q or q in name.lower():
+                    add_row(name, shortcut, cb)
+            return
+
+        q = text.lower()
+        if not q:
+            add_row("> Show and Run Commands", "Ctrl+Shift+P", lambda: self.open_command_center(">"))
+            add_row(": Go to Line in Current File", ":line", lambda: self.open_command_center(":"))
+
+        seen: set[Path] = set()
+        for tab in self.tabs_by_page.values():
+            if tab.path:
+                seen.add(tab.path.resolve())
+                if not q or q in tab.path.name.lower():
+                    add_row(tab.path.name, "open", lambda p=tab.path: self.open_file(p))
+
+        if self.workspace_dir:
+            count = 0
+            for root, dirs, files in os.walk(self.workspace_dir):
+                dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and not d.startswith("."))
+                for fname in sorted(files):
+                    if not fname.endswith(".vyom"):
+                        continue
+                    p = (Path(root) / fname).resolve()
+                    if p in seen:
+                        continue
+                    rel = str(p.relative_to(self.workspace_dir.resolve()))
+                    if not q or q in rel.lower():
+                        add_row(fname, rel, lambda fp=p: self.open_file(fp))
+                        count += 1
+                        if count >= 35:
+                            return
+
+    def _on_quick_row_activated(self, _lb, row):
+        cb = getattr(row, "_quick_cb", None)
+        self.quick_popover.popdown()
+        if cb:
+            cb()
+
+    def _activate_first_quick_item(self):
+        if first := self.quick_list.get_row_at_index(0):
+            self._on_quick_row_activated(self.quick_list, first)
+
+    def _select_bottom_tab(self, idx: int):
+        self.bottom_stack.set_visible_child_name(str(idx))
+        for i, b in enumerate(self.panel_tab_btns):
+            if i == idx:
+                b.add_css_class("panel-tab-active")
+            else:
+                b.remove_css_class("panel-tab-active")
+
+    def _switch_sidebar(self, name: str):
+        if self.sidebar_box.get_visible() and self.sidebar_stack.get_visible_child_name() == name:
+            self._set_sidebar_visible(False)
+            return
+        self._set_sidebar_visible(True)
+        self.sidebar_stack.set_visible_child_name(name)
+        for btn, key in (
+            (self.act_explorer_btn, "explorer"),
+            (self.act_search_btn, "search"),
+            (self.act_debug_btn, "debug"),
+        ):
+            if key == name:
+                btn.add_css_class("activity-btn-active")
+            else:
+                btn.remove_css_class("activity-btn-active")
+
+    def focus_sidebar_search(self):
+        self._set_sidebar_visible(True)
+        self.sidebar_stack.set_visible_child_name("search")
+        for btn, key in (
+            (self.act_explorer_btn, "explorer"),
+            (self.act_search_btn, "search"),
+            (self.act_debug_btn, "debug"),
+        ):
+            if key == "search":
+                btn.add_css_class("activity-btn-active")
+            else:
+                btn.remove_css_class("activity-btn-active")
+        self.ws_search_entry.grab_focus()
+
+    def run_workspace_search(self):
+        while child := self.ws_search_list.get_first_child():
+            self.ws_search_list.remove(child)
+        if self.workspace_dir is None:
+            self.ws_search_status.set_text("Open a folder first to search.")
+            return
+        query = self.ws_search_entry.get_text().strip()
+        if not query:
+            self.ws_search_status.set_text("")
+            return
+        q_low = query.lower()
+        hits = 0
+        files_hit = 0
+        for root, dirs, files in os.walk(self.workspace_dir):
+            dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and not d.startswith("."))
+            for fname in sorted(files):
+                if not fname.endswith(".vyom"):
+                    continue
+                p = Path(root) / fname
+                try:
+                    file_matched = False
+                    for idx, line in enumerate(p.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+                        if q_low in line.lower():
+                            if not file_matched:
+                                files_hit += 1
+                                file_matched = True
+                            rel = p.relative_to(self.workspace_dir)
+                            row = Gtk.ListBoxRow()
+                            row._search_target = (p, idx)
+                            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
+                            box.set_margin_start(10)
+                            box.set_margin_end(8)
+                            box.set_margin_top(4)
+                            box.set_margin_bottom(4)
+                            l_file = Gtk.Label(label=f"{rel}:{idx}")
+                            l_file.set_xalign(0.0)
+                            l_file.set_ellipsize(3)
+                            l_snip = Gtk.Label(label=line.strip()[:100])
+                            l_snip.set_xalign(0.0)
+                            l_snip.set_ellipsize(3)
+                            l_snip.add_css_class("dim-label")
+                            box.append(l_file)
+                            box.append(l_snip)
+                            row.set_child(box)
+                            self.ws_search_list.append(row)
+                            hits += 1
+                            if hits >= 200:
+                                self.ws_search_status.set_text(f"{hits}+ results in {files_hit} files")
+                                return
+                except Exception:
+                    pass
+        self.ws_search_status.set_text(f"{hits} result(s) in {files_hit} file(s)")
+
+    def _on_ws_search_activated(self, _lb, row):
+        target = getattr(row, "_search_target", None)
+        if target:
+            self.open_file(target[0], target[1])
+
+    def _set_sidebar_visible(self, visible: bool):
+        self.sidebar_box.set_visible(visible)
+        if self.tb_sidebar_btn.get_active() != visible:
+            self.tb_sidebar_btn.set_active(visible)
+
+    def _set_panel_visible(self, visible: bool):
+        self.bottom_box.set_visible(visible)
+        if self.tb_panel_btn.get_active() != visible:
+            self.tb_panel_btn.set_active(visible)
 
     def _bind_shortcuts(self):
         ctrl = Gtk.EventControllerKey()
@@ -1227,8 +1712,20 @@ class VyomIdeWindow(Adw.ApplicationWindow):
                 it = tab.buffer.get_iter_at_mark(tab.buffer.get_insert())
                 self.goto_definition_at(tab, it.get_line(), it.get_line_offset())
             return True
+        if is_ctrl and is_shift and keyval in (Gdk.KEY_F, Gdk.KEY_f):
+            self.focus_sidebar_search()
+            return True
+        if is_ctrl and is_shift and keyval in (Gdk.KEY_P, Gdk.KEY_p):
+            self.open_command_center(">")
+            return True
+        if is_ctrl and keyval in (Gdk.KEY_P, Gdk.KEY_p):
+            self.open_command_center("")
+            return True
         if is_ctrl and keyval == Gdk.KEY_r:
             self.run_current()
+            return True
+        if is_ctrl and keyval == Gdk.KEY_j:
+            self._set_panel_visible(not self.bottom_box.get_visible())
             return True
         if is_ctrl and keyval == Gdk.KEY_w:
             self.close_current_tab()
@@ -1259,7 +1756,7 @@ class VyomIdeWindow(Adw.ApplicationWindow):
             self.new_tab()
             return True
         if is_ctrl and keyval == Gdk.KEY_b:
-            self.sidebar_btn.set_active(not self.sidebar_btn.get_active())
+            self._set_sidebar_visible(not self.sidebar_box.get_visible())
             return True
         if keyval == Gdk.KEY_Escape and self.find_revealer.get_reveal_child():
             self.toggle_find_bar(False)
@@ -1283,12 +1780,13 @@ class VyomIdeWindow(Adw.ApplicationWindow):
             self.editor_stack.set_visible_child_name("tabs")
         else:
             self.editor_stack.set_visible_child_name("welcome")
+            self.breadcrumbs_lbl.set_text("")
             self.status_file.set_text("")
             self.status_pos.set_text("")
 
     def new_tab(self, path: Path | None = None, content: str | None = None):
         if content is None:
-            content = 'fn main() {\n    print("Hello, Vyom!");\n}\n'
+            content = 'fn main() {\n    show("Hello, Vyom!");\n}\n'
         tab = EditorTab(self, path, content)
         page = self.tab_view.append(tab.container)
         tab.page = page
@@ -1313,10 +1811,11 @@ class VyomIdeWindow(Adw.ApplicationWindow):
                 else:
                     tab.view.grab_focus()
                 return tab
-        if resolved.is_file():
-            content = resolved.read_text(encoding="utf-8", errors="replace")
-        else:
-            content = 'fn main() {\n    print("Hello, Vyom!");\n}\n'
+        content = (
+            resolved.read_text(encoding="utf-8", errors="replace")
+            if resolved.is_file()
+            else 'fn main() {\n    show("Hello, Vyom!");\n}\n'
+        )
         tab = self.new_tab(resolved, content)
         if not resolved.is_file():
             tab.dirty = True
@@ -1364,14 +1863,13 @@ class VyomIdeWindow(Adw.ApplicationWindow):
 
         tab.set_diagnostics(err_lines)
         if not diags:
-            self.status_diag.set_text("✓ 0 problems")
-            self.status_diag.remove_css_class("diag-err")
-            self.status_diag.add_css_class("diag-ok")
+            self.status_diag_btn.set_label("⊗ 0  ⚠ 0")
+            self.status_diag_btn.remove_css_class("diag-err")
+            self.status_diag_btn.add_css_class("diag-ok")
         else:
-            first_msg = diags[0].get("message", "Error").splitlines()[0]
-            self.status_diag.set_text(f"✕ {len(diags)} problem(s): {first_msg[:50]}")
-            self.status_diag.remove_css_class("diag-ok")
-            self.status_diag.add_css_class("diag-err")
+            self.status_diag_btn.set_label(f"⊗ {len(diags)}  ⚠ 0")
+            self.status_diag_btn.remove_css_class("diag-ok")
+            self.status_diag_btn.add_css_class("diag-err")
         return False
 
     def prompt_open_file(self):
@@ -1403,8 +1901,10 @@ class VyomIdeWindow(Adw.ApplicationWindow):
                 gfile = dlg.select_folder_finish(res)
                 if gfile and gfile.get_path():
                     self.workspace_dir = Path(gfile.get_path())
-                    self.title_widget.set_subtitle(str(self.workspace_dir))
+                    self.workspace_pill.set_label(self.workspace_dir.name)
                     self.refresh_file_tree()
+                    if tab := self.current_tab():
+                        self.update_statusbar_for_tab(tab)
             except GLib.Error:
                 pass
 
@@ -1457,10 +1957,7 @@ class VyomIdeWindow(Adw.ApplicationWindow):
         try:
             proc = subprocess.run(
                 [self.vyom_bin, "fmt", "--stdin"],
-                input=src,
-                text=True,
-                capture_output=True,
-                timeout=5,
+                input=src, text=True, capture_output=True, timeout=5,
             )
             if proc.returncode == 0 and proc.stdout != src:
                 tab.set_text_preserve_cursor(proc.stdout)
@@ -1475,8 +1972,8 @@ class VyomIdeWindow(Adw.ApplicationWindow):
         if not tab:
             return
         self.stop_all()
-
-        self.bottom_notebook.set_current_page(0)
+        self._set_panel_visible(True)
+        self._select_bottom_tab(1)  # Output
         self.output_buf.set_text("")
         label = str(tab.path) if tab.path else tab.untitled_name
         self._append_output(f"▶ Running {label}...\n", is_meta=True)
@@ -1484,14 +1981,14 @@ class VyomIdeWindow(Adw.ApplicationWindow):
         self.stop_btn.set_sensitive(True)
 
         src = tab.get_text()
-        cmd = [self.vyom_bin, "--stdin"]
         cwd = str(tab.path.parent if tab.path else (self.workspace_dir or Path.home()))
 
         def worker():
             t0 = time.monotonic()
             try:
                 proc = subprocess.Popen(
-                    cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                    [self.vyom_bin, "--stdin"],
+                    stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                     stderr=subprocess.PIPE, text=True, cwd=cwd,
                 )
                 self.running_proc = proc
@@ -1547,7 +2044,8 @@ class VyomIdeWindow(Adw.ApplicationWindow):
             target = temp_path
 
         self.debug_tab = tab
-        self.bottom_notebook.set_current_page(2)  # Debugger tab
+        self._set_panel_visible(True)
+        self._select_bottom_tab(2)  # Debugger
         self.output_buf.set_text("")
         self._append_output(f"🐞 Debugging {tab.path or tab.untitled_name}...\n", is_meta=True)
         self.dbg_status_lbl.set_text("Starting debugger...")
@@ -1643,75 +2141,111 @@ class VyomIdeWindow(Adw.ApplicationWindow):
             self.send_debug_cmd("q")
             self.debug_proc.terminate()
 
-    # --- Sidebar Explorer & File Operations ---
-    def refresh_file_tree(self):
-        while child := self.file_list.get_first_child():
-            self.file_list.remove(child)
+    def _append_output(self, text: str, is_err: bool = False, is_meta: bool = False):
+        end = self.output_buf.get_end_iter()
+        if is_err:
+            self.output_buf.insert_with_tags(end, text, self.output_err_tag)
+        elif is_meta:
+            self.output_buf.insert_with_tags(end, text, self.output_meta_tag)
+        else:
+            self.output_buf.insert(end, text)
+        mark = self.output_buf.get_insert()
+        self.output_buf.place_cursor(self.output_buf.get_end_iter())
+        self.output_view.scroll_mark_onscreen(mark)
+        return False
 
+    # --- VS Code Expandable Folder Tree ---
+    def _populate_dir_store(self, dir_path: Path) -> Gio.ListStore:
+        store = Gio.ListStore.new(FileNode)
+        try:
+            entries = sorted(
+                dir_path.iterdir(),
+                key=lambda p: (not p.is_dir(), p.name.lower()),
+            )
+            for p in entries:
+                if p.name in SKIP_DIRS or p.name.startswith("."):
+                    continue
+                store.append(FileNode(p, p.is_dir()))
+        except Exception:
+            pass
+        return store
+
+    def _create_child_model(self, item: FileNode) -> Gio.ListModel | None:
+        if item.is_dir:
+            return self._populate_dir_store(item.path)
+        return None
+
+    def refresh_file_tree(self):
         if self.workspace_dir is None:
-            row = Gtk.ListBoxRow()
-            row.set_selectable(False)
-            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-            box.set_margin_top(20)
-            box.set_margin_start(12)
-            box.set_margin_end(12)
-            lbl = Gtk.Label(label="No folder opened")
-            lbl.add_css_class("dim-label")
-            box.append(lbl)
-            btn = Gtk.Button(label="Open Folder")
-            btn.add_css_class("suggested-action")
-            btn.connect("clicked", lambda *_: self.prompt_open_folder())
-            box.append(btn)
-            row.set_child(box)
-            self.file_list.append(row)
+            self.explorer_stack.set_visible_child_name("empty")
             return
 
-        query = self.filter_entry.get_text().strip().lower()
-        found: list[Path] = []
-        for root, dirs, files in os.walk(self.workspace_dir):
-            dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and not d.startswith("."))
-            for fname in sorted(files):
-                if fname.endswith(".vyom"):
-                    p = Path(root) / fname
-                    rel = str(p.relative_to(self.workspace_dir))
-                    if not query or query in rel.lower():
-                        found.append(p)
-                    if len(found) >= 300:
-                        break
-            if len(found) >= 300:
-                break
+        self.explorer_stack.set_visible_child_name("tree")
+        root_store = self._populate_dir_store(self.workspace_dir)
+        tree_model = Gtk.TreeListModel.new(root_store, False, False, self._create_child_model)
+        selection = Gtk.SingleSelection.new(tree_model)
 
-        for p in found:
-            rel = str(p.relative_to(self.workspace_dir))
-            row = Gtk.ListBoxRow()
-            row._file_path = p
-            box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-            box.add_css_class("file-row")
-            box.append(Gtk.Image.new_from_icon_name("text-x-script-symbolic"))
-            lbl = Gtk.Label(label=rel)
-            lbl.set_xalign(0.0)
-            lbl.set_ellipsize(3)
-            box.append(lbl)
-            row.set_child(box)
+        factory = Gtk.SignalListItemFactory()
+        factory.connect("setup", self._on_tree_setup)
+        factory.connect("bind", self._on_tree_bind)
 
-            rclick = Gtk.GestureClick()
-            rclick.set_button(3)
-            rclick.connect("pressed", self._on_file_row_rclick, p, row)
-            row.add_controller(rclick)
+        self.tree_list_view.set_model(selection)
+        self.tree_list_view.set_factory(factory)
 
-            self.file_list.append(row)
+    def _on_tree_setup(self, _factory, list_item):
+        expander = Gtk.TreeExpander()
+        expander.set_hexpand(True)
+        box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        box.set_hexpand(True)
+        box.add_css_class("tree-row")
+        icon = Gtk.Image()
+        lbl = Gtk.Label()
+        lbl.set_xalign(0.0)
+        lbl.set_hexpand(True)
+        lbl.set_ellipsize(3)
+        box.append(icon)
+        box.append(lbl)
+        expander.set_child(box)
+        list_item.set_child(expander)
 
-    def _on_file_row_rclick(self, _gesture, _n, x, y, path: Path, row: Gtk.Widget):
+        rclick = Gtk.GestureClick()
+        rclick.set_button(3)
+        rclick.connect("pressed", self._on_tree_rclick, list_item)
+        expander.add_controller(rclick)
+
+    def _on_tree_bind(self, _factory, list_item):
+        expander = list_item.get_child()
+        row = list_item.get_item()
+        node: FileNode = row.get_item()
+        expander.set_list_row(row)
+        box = expander.get_child()
+        icon = box.get_first_child()
+        lbl = icon.get_next_sibling()
+        icon.set_from_icon_name("folder-symbolic" if node.is_dir else "text-x-script-symbolic")
+        lbl.set_text(node.path.name)
+
+    def _on_tree_activate(self, list_view, pos):
+        row = list_view.get_model().get_item(pos)
+        node: FileNode = row.get_item()
+        if node.is_dir:
+            row.set_expanded(not row.get_expanded())
+        else:
+            self.open_file(node.path)
+
+    def _on_tree_rclick(self, _gesture, _n, _x, _y, list_item):
+        row = list_item.get_item()
+        if not row:
+            return
+        node: FileNode = row.get_item()
+        path = node.path
+        target_dir = path if node.is_dir else path.parent
+
         pop = Gtk.Popover()
-        pop.set_parent(row)
+        pop.set_parent(list_item.get_child())
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-        box.set_margin_top(4)
-        box.set_margin_bottom(4)
-        box.set_margin_start(4)
-        box.set_margin_end(4)
-
         for label, fn in (
-            ("New File Here...", lambda: self.prompt_new_file(path.parent)),
+            ("New File Here...", lambda: self.prompt_new_file(target_dir)),
+            ("New Folder Here...", lambda: self.prompt_new_folder(target_dir)),
             ("Rename...", lambda: self.prompt_rename_file(path)),
             ("Delete", lambda: self.prompt_delete_file(path)),
         ):
@@ -1746,7 +2280,7 @@ class VyomIdeWindow(Adw.ApplicationWindow):
             target = base_dir / name
             target.parent.mkdir(parents=True, exist_ok=True)
             if not target.exists():
-                target.write_text('fn main() {\n    print("Hello, Vyom!");\n}\n', encoding="utf-8")
+                target.write_text('fn main() {\n    show("Hello, Vyom!");\n}\n', encoding="utf-8")
             self.refresh_file_tree()
             self.open_file(target)
 
@@ -1782,14 +2316,17 @@ class VyomIdeWindow(Adw.ApplicationWindow):
         self._prompt_text(f"Rename {path.name}", path.name, rename)
 
     def prompt_delete_file(self, path: Path):
-        dlg = Adw.AlertDialog.new("Delete file?", f"Permanently delete '{path.name}'?")
+        dlg = Adw.AlertDialog.new("Delete?", f"Permanently delete '{path.name}'?")
         dlg.add_response("cancel", "Cancel")
         dlg.add_response("delete", "Delete")
         dlg.set_response_appearance("delete", Adw.ResponseAppearance.DESTRUCTIVE)
 
         def on_resp(_d, resp):
             if resp == "delete":
-                path.unlink(missing_ok=True)
+                if path.is_dir():
+                    shutil.rmtree(path, ignore_errors=True)
+                else:
+                    path.unlink(missing_ok=True)
                 for page, tab in list(self.tabs_by_page.items()):
                     if tab.path and tab.path.resolve() == path.resolve():
                         tab.dirty = False
@@ -1799,18 +2336,10 @@ class VyomIdeWindow(Adw.ApplicationWindow):
 
         dlg.choose(self, None, on_resp)
 
-    def _on_file_row_activated(self, _listbox, row):
-        path = getattr(row, "_file_path", None)
-        if path:
-            self.open_file(path)
-
     def _on_problem_activated(self, _listbox, row):
         line_no = getattr(row, "_diag_line", None)
         if line_no and (tab := self.current_tab()):
             tab.jump_to_line(line_no)
-
-    def _on_toggle_sidebar(self, btn):
-        self.sidebar_box.set_visible(btn.get_active())
 
     def _on_tab_selected(self, _tv, _pspec):
         if tab := self.current_tab():
@@ -1870,14 +2399,11 @@ class VyomIdeWindow(Adw.ApplicationWindow):
     def _save_session(self):
         try:
             SESSION_PATH.parent.mkdir(parents=True, exist_ok=True)
-            cur = self.current_tab()
             data = {
-                "workspace_dir": str(self.workspace_dir) if self.workspace_dir else None,
-                "open_files": [str(t.path) for t in self.tabs_by_page.values() if t.path],
-                "active_file": str(cur.path) if cur and cur.path else None,
                 "main_paned": self.main_paned.get_position(),
                 "right_paned": self.right_paned.get_position(),
-                "sidebar_visible": self.sidebar_btn.get_active(),
+                "sidebar_visible": self.sidebar_box.get_visible(),
+                "panel_visible": self.bottom_box.get_visible(),
                 "auto_save": self.auto_save,
             }
             SESSION_PATH.write_text(json.dumps(data, indent=2), encoding="utf-8")
@@ -1971,6 +2497,14 @@ class VyomIdeWindow(Adw.ApplicationWindow):
         it = tab.buffer.get_iter_at_mark(tab.buffer.get_insert())
         self.status_pos.set_text(f"Ln {it.get_line() + 1}, Col {it.get_line_offset() + 1}")
         self.status_file.set_text(str(tab.path) if tab.path else tab.untitled_name)
+        if tab.path and self.workspace_dir:
+            try:
+                rel = tab.path.resolve().relative_to(self.workspace_dir.resolve())
+                self.breadcrumbs_lbl.set_text(" › ".join(rel.parts))
+                return
+            except ValueError:
+                pass
+        self.breadcrumbs_lbl.set_text(tab.path.name if tab.path else tab.untitled_name)
 
 
 class VyomIdeApp(Adw.Application):
