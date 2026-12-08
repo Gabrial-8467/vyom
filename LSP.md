@@ -1,38 +1,29 @@
 # Vyom Language Server Protocol (LSP)
 
-The Vyom language includes a built-in Language Server Protocol implementation that provides rich IDE features for Vyom development.
+Vyom includes a built-in, zero-dependency Rust Language Server Protocol implementation (`vyom lsp`) providing IDE diagnostics, completions, hover documentation, and semantic tokens.
 
 ## Features
 
-- **Text Synchronization**: Real-time document synchronization
-- **Auto-completion**: Intelligent code completion for keywords, functions, and types
-- **Hover Information**: Documentation on hover for keywords and built-in functions
-- **Error Diagnostics**: Real-time syntax and type checking with error highlighting
-- **Go to Definition**: Navigate to symbol definitions (planned)
-- **Document Symbols**: Outline view of document structure (planned)
+- **Text Synchronization**: `didOpen`, `didChange`, `didSave`, `didClose`
+- **Auto-completion**: Keywords, types, built-in functions, and document-local functions/variables
+- **Hover Information**: Markdown documentation for keywords, built-ins, types, and user-defined function/variable signatures
+- **Error Diagnostics**: Real-time lexing, parsing, and static type-checking diagnostics
+- **Semantic Tokens**: Delta-encoded semantic tokens for syntax highlighting
 
-## Installation
-
-The LSP server is included with the Vyom installation:
+## Building
 
 ```bash
-pip install -e .
+cargo build --release
 ```
+
+The binary is built at `target/release/vyom`.
 
 ## Usage
 
 ### Command Line
 
-Start the LSP server directly:
-
 ```bash
-vyom lsp
-```
-
-Or use the standalone script:
-
-```bash
-vyom-lsp
+./target/release/vyom lsp
 ```
 
 ### Editor Configuration
@@ -48,25 +39,23 @@ Add to your `settings.json`:
       "command": "vyom",
       "args": ["lsp"],
       "filetypes": ["vyom"],
-      "rootPatterns": [".git", "pyproject.toml"]
+      "rootPatterns": [".git", "Cargo.toml"]
     }
   }
 }
 ```
 
-#### Neovim (with nvim-lspconfig)
+#### Neovim (with `nvim-lspconfig`)
 
 ```lua
 require'lspconfig'.vyom_lsp.setup{
   cmd = {'vyom', 'lsp'},
   filetypes = {'vyom'},
-  root_dir = lspconfig.util.root_pattern('.git', 'pyproject.toml'),
+  root_dir = lspconfig.util.root_pattern('.git', 'Cargo.toml'),
 }
 ```
 
-#### Vim (with coc.nvim)
-
-Add to `coc-settings.json`:
+#### Vim (with `coc.nvim`)
 
 ```json
 {
@@ -80,7 +69,7 @@ Add to `coc-settings.json`:
 }
 ```
 
-#### Emacs (with lsp-mode)
+#### Emacs (with `lsp-mode`)
 
 ```elisp
 (lsp-register-client
@@ -89,126 +78,8 @@ Add to `coc-settings.json`:
                    :server-id 'vyom-lsp))
 ```
 
-## Supported Features
+## Supported Completions & Hover
 
-### Auto-completion
-
-The LSP server provides completions for:
-
-- **Keywords**: `fn`, `give`, `if`, `else`, `while`, `for`, `match`, `case`, `const`, `set`, `var`, etc.
-- **Built-in Functions**: `len`, `type`, `show`, `str`, `int`, `bool`, etc.
-- **Types**: `int`, `string`, `bool`, `list`, `dict`, `set`, `array`, `any`
-
-### Hover Information
-
-Hover over any keyword or built-in function to see:
-
-- Documentation
-- Usage examples
-- Type information
-
-### Error Diagnostics
-
-Real-time error checking for:
-
-- **Syntax Errors**: Invalid token sequences, malformed expressions
-- **Parse Errors**: Grammar violations, unexpected tokens
-- **Type Errors**: Type mismatches, invalid operations
-- **Runtime Errors**: Division by zero, undefined variables
-
-### Example
-
-```vyom
-fn calculate(x: int, y: int): int {
-    // Hover over 'fn' to see function documentation
-    // Auto-completion available for 'give', 'if', etc.
-    give x + y;
-}
-
-set result = calculate(5, 3);  // Type checking ensures integers
-show(result);                  // Built-in function documentation on hover
-```
-
-## Architecture
-
-The LSP server is built on top of:
-
-- **pygls**: Python Language Server implementation
-- **lsprotocol**: LSP protocol types
-- **Vyom Parser**: Existing lexer and parser for syntax analysis
-- **Type Checker**: Runtime type checking integration
-
-### Components
-
-1. **VyomLanguageServer**: Main LSP server class
-2. **VyomDocument**: Document management and change tracking
-3. **Diagnostics**: Error detection and reporting
-4. **Completion**: Intelligent code completion
-5. **Hover**: Documentation and information display
-
-## Development
-
-### Running Tests
-
-```bash
-python -m pytest src/tests/test_lsp.py -v
-```
-
-### Debugging
-
-Enable debug logging:
-
-```bash
-VYOM_LSP_DEBUG=1 vyom lsp
-```
-
-### Extending
-
-The LSP server can be extended by:
-
-1. Adding new completion providers
-2. Implementing additional LSP methods (goto definition, references, etc.)
-3. Enhancing diagnostic capabilities
-4. Adding workspace-level features
-
-## Troubleshooting
-
-### Common Issues
-
-1. **Server not starting**: Check that Vyom is properly installed
-2. **No diagnostics**: Ensure file has `.vyom` extension
-3. **Slow response**: Large files may take time to parse
-4. **Missing features**: Some LSP features are still in development
-
-### Logging
-
-Enable verbose logging:
-
-```python
-import logging
-logging.basicConfig(level=logging.DEBUG)
-```
-
-## Future Plans
-
-- [ ] Go to Definition
-- [ ] Find References
-- [ ] Document Symbols
-- [ ] Workspace Symbols
-- [ ] Code Formatting
-- [ ] Refactoring support
-- [ ] Semantic Highlighting
-- [ ] Inlay Hints
-
-## Contributing
-
-Contributions to the LSP server are welcome! Please:
-
-1. Run existing tests before submitting
-2. Add tests for new features
-3. Follow the existing code style
-4. Update documentation for new capabilities
-
-## License
-
-The LSP server is licensed under the same MIT license as Vyom.
+- **Keywords**: `fn`, `function`, `give`, `when`, `else`, `while`, `for`, `loop`, `break`, `match`, `case`, `guard`, `is`, `class`, `extends`, `implements`, `interface`, `abstract`, `static`, `public`, `private`, `protected`, `new`, `this`, `super`, `const`, `var`, `set`, `show`, `try`, `catch`, `throw`, `true`, `false`, `null`
+- **Types**: `int`, `float`, `number`, `string`, `str`, `bool`, `boolean`, `list`, `tuple`, `dict`, `set`, `array`, `any`, `object`
+- **Built-in Functions**: `show`, `toString`, `len`, `typeOf`, `assert`, `readFile`, `writeFile`, `globMatch`, `matchPattern`, `regexMatch`, `regexSearch`, `regexFindAll`, `regexMatchDict`, `Promise`
