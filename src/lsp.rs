@@ -373,7 +373,7 @@ impl LspServer {
             "initialize" => {
                 let id = id_raw.unwrap_or_else(|| "1".to_string());
                 Some(format!(
-                    "{{\"jsonrpc\":\"2.0\",\"id\":{},\"result\":{{\"capabilities\":{{\"textDocumentSync\":{{\"openClose\":true,\"change\":2,\"save\":true}},\"completionProvider\":{{\"resolveProvider\":false,\"triggerCharacters\":[\".\",\":\",\" \",\"\\n\"]}},\"hoverProvider\":true,\"definitionProvider\":true,\"documentSymbolProvider\":true,\"documentFormattingProvider\":true,\"semanticTokensProvider\":{{\"legend\":{{\"tokenTypes\":[\"keyword\",\"function\",\"variable\",\"string\",\"number\",\"comment\",\"operator\",\"type\",\"class\",\"interface\"],\"tokenModifiers\":[\"declaration\",\"definition\",\"readonly\",\"static\"]}},\"full\":true}}}}}}}}",
+                    "{{\"jsonrpc\":\"2.0\",\"id\":{},\"result\":{{\"capabilities\":{{\"textDocumentSync\":{{\"openClose\":true,\"change\":1,\"save\":true}},\"completionProvider\":{{\"resolveProvider\":false,\"triggerCharacters\":[\".\",\":\",\" \",\"\\n\"]}},\"hoverProvider\":true,\"definitionProvider\":true,\"documentSymbolProvider\":true,\"documentFormattingProvider\":true,\"semanticTokensProvider\":{{\"legend\":{{\"tokenTypes\":[\"keyword\",\"function\",\"variable\",\"string\",\"number\",\"comment\",\"operator\",\"type\",\"class\",\"interface\"],\"tokenModifiers\":[\"declaration\",\"definition\",\"readonly\",\"static\"]}},\"full\":true}}}}}}}}",
                     id
                 ))
             }
