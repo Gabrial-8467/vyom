@@ -283,7 +283,7 @@ fn test_all_14_examples_via_cli_binary() {
             count += 1;
         }
     }
-    assert_eq!(count, 14);
+    assert_eq!(count, 15);
 }
 
 #[test]
