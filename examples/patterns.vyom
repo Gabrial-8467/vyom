@@ -1,21 +1,18 @@
-// Pattern printing examples in Vyom
+// Pattern printing examples in Vyom (using nested loops, no helper function)
 
-fn repeatStr(s: string, count: int): string {
-    var out = "";
-    var i = 0;
-    while (i < count) {
-        out = out + s;
-        i = i + 1;
-    }
-    give out;
-}
+var n = 5;
 
 // 1. Right-angled triangle
 show("1. Right-angled triangle:");
-var n = 5;
 var row = 1;
 while (row <= n) {
-    show(repeatStr("* ", row));
+    var line = "";
+    var col = 1;
+    while (col <= row) {
+        line = line + "* ";
+        col = col + 1;
+    }
+    show(line);
     row = row + 1;
 }
 
@@ -24,9 +21,18 @@ show("");
 show("2. Pyramid:");
 row = 1;
 while (row <= n) {
-    var spaces = repeatStr(" ", n - row);
-    var stars = repeatStr("* ", row);
-    show(spaces + stars);
+    var line = "";
+    var s = 0;
+    while (s < n - row) {
+        line = line + " ";
+        s = s + 1;
+    }
+    var col = 1;
+    while (col <= row) {
+        line = line + "* ";
+        col = col + 1;
+    }
+    show(line);
     row = row + 1;
 }
 
@@ -35,12 +41,34 @@ show("");
 show("3. Diamond:");
 row = 1;
 while (row <= n) {
-    show(repeatStr(" ", n - row) + repeatStr("* ", row));
+    var line = "";
+    var s = 0;
+    while (s < n - row) {
+        line = line + " ";
+        s = s + 1;
+    }
+    var col = 1;
+    while (col <= row) {
+        line = line + "* ";
+        col = col + 1;
+    }
+    show(line);
     row = row + 1;
 }
 row = n - 1;
 while (row >= 1) {
-    show(repeatStr(" ", n - row) + repeatStr("* ", row));
+    var line = "";
+    var s = 0;
+    while (s < n - row) {
+        line = line + " ";
+        s = s + 1;
+    }
+    var col = 1;
+    while (col <= row) {
+        line = line + "* ";
+        col = col + 1;
+    }
+    show(line);
     row = row - 1;
 }
 
