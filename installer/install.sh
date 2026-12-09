@@ -23,9 +23,10 @@ echo "Installed vyom to $PREFIX/vyom"
 echo "Installed Vyom Desktop IDE to $IDE_SHARE"
 
 if [[ "$(uname -s)" == "Linux" ]]; then
-  ICON_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/scalable/apps"
+  ICON_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/256x256/apps"
   mkdir -p "$ICON_DIR"
-  cp -f "$REPO_ROOT/ide/vyom-ide.svg" "$ICON_DIR/vyom-ide.svg"
+  rm -f "${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/scalable/apps/vyom-ide.svg"
+  cp -f "$REPO_ROOT/assets/vyomm.png" "$ICON_DIR/vyom-ide.png"
 
   APPS_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
   mkdir -p "$APPS_DIR"
