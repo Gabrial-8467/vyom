@@ -259,6 +259,8 @@ thread_local! {
     static GFX_FONTS: RefCell<Vec<macroquad::prelude::Font>> = RefCell::new(Vec::new());
     static GFX_TEXTURES: RefCell<Vec<macroquad::prelude::Texture2D>> = RefCell::new(Vec::new());
     static GFX_MODELS: RefCell<Vec<macroquad::prelude::Mesh>> = RefCell::new(Vec::new());
+    static NET_SOCKETS: RefCell<Vec<std::net::UdpSocket>> = RefCell::new(Vec::new());
+    static SFX_SOUNDS: RefCell<Vec<macroquad::audio::Sound>> = RefCell::new(Vec::new());
 }
 
 pub struct VM {
@@ -333,6 +335,11 @@ impl VM {
             "gfx_grid_3d",
             "gfx_load_obj",
             "gfx_draw_model",
+            "net_udp_bind",
+            "net_udp_send",
+            "net_udp_recv",
+            "sfx_load",
+            "sfx_play",
         ] {
             globals.insert(name.to_string(), Value::Builtin(name.to_string()));
         }
@@ -1323,6 +1330,109 @@ impl VM {
                             texture: None,
                         };
                         macroquad::prelude::draw_mesh(&transformed);
+                    }
+                });
+                Ok(Value::Null)
+            }
+            "net_udp_bind" => {
+                let addr = match args.first() {
+                    Some(Value::Str(s)) => s.clone(),
+                    _ => return Err("net_udp_bind() requires an address string".to_string()),
+                };
+                let sock = std::net::UdpSocket::bind(&addr)
+                    .map_err(|e| format!("Failed to bind UDP '{}': {}", addr, e))?;
+                let _ = sock.set_nonblocking(true);
+                let id = NET_SOCKETS.with(|s| {
+                    let mut v = s.borrow_mut();
+                    v.push(sock);
+                    v.len() - 1
+                });
+                Ok(Value::Int(id as i64))
+            }
+            "net_udp_send" => {
+                let id = match args.first() {
+                    Some(Value::Int(i)) if *i >= 0 => *i as usize,
+                    _ => return Err("net_udp_send() requires a socket id".to_string()),
+                };
+                let addr = match args.get(1) {
+                    Some(Value::Str(s)) => s.clone(),
+                    _ => return Err("net_udp_send() requires a target address".to_string()),
+                };
+                let msg = args.get(2).map(|v| v.to_display()).unwrap_or_default();
+                NET_SOCKETS.with(|s| {
+                    let v = s.borrow();
+                    if let Some(sock) = v.get(id) {
+                        let _ = sock.send_to(msg.as_bytes(), &addr);
+                    }
+                });
+                Ok(Value::Null)
+            }
+            "net_udp_recv" => {
+                let id = match args.first() {
+                    Some(Value::Int(i)) if *i >= 0 => *i as usize,
+                    _ => return Err("net_udp_recv() requires a socket id".to_string()),
+                };
+                let mut buf = [0u8; 2048];
+                let res = NET_SOCKETS.with(|s| {
+                    let v = s.borrow();
+                    if let Some(sock) = v.get(id) {
+                        if let Ok((n, src)) = sock.recv_from(&mut buf) {
+                            let text = String::from_utf8_lossy(&buf[..n]).to_string();
+                            return Some((text, src.to_string()));
+                        }
+                    }
+                    None
+                });
+                match res {
+                    Some((text, src)) => Ok(Value::List(Rc::new(RefCell::new(vec![
+                        Value::Str(text),
+                        Value::Str(src),
+                    ])))),
+                    None => Ok(Value::Null),
+                }
+            }
+            "sfx_load" => {
+                let path = match args.first() {
+                    Some(Value::Str(s)) => s.clone(),
+                    _ => return Err("sfx_load() requires a file path string".to_string()),
+                };
+                let bytes = std::fs::read(&path)
+                    .map_err(|e| format!("Failed to read audio '{}': {}", path, e))?;
+                let mut fut = std::pin::pin!(macroquad::audio::load_sound_from_bytes(&bytes));
+                let waker = std::task::Waker::noop();
+                let mut cx = std::task::Context::from_waker(&waker);
+                let sound = match fut.as_mut().poll(&mut cx) {
+                    std::task::Poll::Ready(Ok(s)) => s,
+                    std::task::Poll::Ready(Err(e)) => {
+                        return Err(format!("Failed to decode audio '{}': {:?}", path, e))
+                    }
+                    std::task::Poll::Pending => {
+                        return Err(format!("Audio loading pending for '{}'", path))
+                    }
+                };
+                let id = SFX_SOUNDS.with(|s| {
+                    let mut v = s.borrow_mut();
+                    v.push(sound);
+                    v.len() - 1
+                });
+                Ok(Value::Int(id as i64))
+            }
+            "sfx_play" => {
+                let id = match args.first() {
+                    Some(Value::Int(i)) if *i >= 0 => *i as usize,
+                    _ => return Err("sfx_play() requires a valid sound id".to_string()),
+                };
+                let looped = matches!(args.get(1), Some(Value::Bool(true)));
+                SFX_SOUNDS.with(|s| {
+                    let v = s.borrow();
+                    if let Some(sound) = v.get(id) {
+                        macroquad::audio::play_sound(
+                            sound,
+                            macroquad::audio::PlaySoundParams {
+                                looped,
+                                volume: 1.0,
+                            },
+                        );
                     }
                 });
                 Ok(Value::Null)
