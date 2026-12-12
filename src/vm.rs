@@ -258,6 +258,7 @@ pub struct DebugState {
 thread_local! {
     static GFX_FONTS: RefCell<Vec<macroquad::prelude::Font>> = RefCell::new(Vec::new());
     static GFX_TEXTURES: RefCell<Vec<macroquad::prelude::Texture2D>> = RefCell::new(Vec::new());
+    static GFX_MODELS: RefCell<Vec<macroquad::prelude::Mesh>> = RefCell::new(Vec::new());
 }
 
 pub struct VM {
@@ -325,6 +326,13 @@ impl VM {
             "gfx_mouse_pos",
             "gfx_mouse_down",
             "gfx_touches",
+            "gfx_camera_3d",
+            "gfx_camera_2d",
+            "gfx_cube",
+            "gfx_sphere",
+            "gfx_grid_3d",
+            "gfx_load_obj",
+            "gfx_draw_model",
         ] {
             globals.insert(name.to_string(), Value::Builtin(name.to_string()));
         }
@@ -1136,6 +1144,188 @@ impl VM {
                     })
                     .collect();
                 Ok(Value::List(Rc::new(RefCell::new(list))))
+            }
+            "gfx_camera_3d" => {
+                let val_f64 = |v: Option<&Value>, d: f64| match v {
+                    Some(Value::Int(i)) => *i as f64,
+                    Some(Value::Float(f)) => *f,
+                    _ => d,
+                };
+                let px = val_f64(args.first(), 0.0) as f32;
+                let py = val_f64(args.get(1), 5.0) as f32;
+                let pz = val_f64(args.get(2), 10.0) as f32;
+                let tx = val_f64(args.get(3), 0.0) as f32;
+                let ty = val_f64(args.get(4), 0.0) as f32;
+                let tz = val_f64(args.get(5), 0.0) as f32;
+                macroquad::prelude::set_camera(&macroquad::prelude::Camera3D {
+                    position: macroquad::prelude::vec3(px, py, pz),
+                    target: macroquad::prelude::vec3(tx, ty, tz),
+                    up: macroquad::prelude::vec3(0.0, 1.0, 0.0),
+                    ..Default::default()
+                });
+                Ok(Value::Null)
+            }
+            "gfx_camera_2d" => {
+                macroquad::prelude::set_default_camera();
+                Ok(Value::Null)
+            }
+            "gfx_cube" => {
+                let val_f64 = |v: Option<&Value>, d: f64| match v {
+                    Some(Value::Int(i)) => *i as f64,
+                    Some(Value::Float(f)) => *f,
+                    _ => d,
+                };
+                let x = val_f64(args.first(), 0.0) as f32;
+                let y = val_f64(args.get(1), 0.0) as f32;
+                let z = val_f64(args.get(2), 0.0) as f32;
+                let sx = val_f64(args.get(3), 1.0) as f32;
+                let sy = val_f64(args.get(4), 1.0) as f32;
+                let sz = val_f64(args.get(5), 1.0) as f32;
+                let r = val_f64(args.get(6), 255.0) as f32 / 255.0;
+                let g = val_f64(args.get(7), 255.0) as f32 / 255.0;
+                let b = val_f64(args.get(8), 255.0) as f32 / 255.0;
+                macroquad::prelude::draw_cube(
+                    macroquad::prelude::vec3(x, y, z),
+                    macroquad::prelude::vec3(sx, sy, sz),
+                    None,
+                    macroquad::prelude::Color::new(r, g, b, 1.0),
+                );
+                Ok(Value::Null)
+            }
+            "gfx_sphere" => {
+                let val_f64 = |v: Option<&Value>, d: f64| match v {
+                    Some(Value::Int(i)) => *i as f64,
+                    Some(Value::Float(f)) => *f,
+                    _ => d,
+                };
+                let x = val_f64(args.first(), 0.0) as f32;
+                let y = val_f64(args.get(1), 0.0) as f32;
+                let z = val_f64(args.get(2), 0.0) as f32;
+                let rad = val_f64(args.get(3), 1.0) as f32;
+                let r = val_f64(args.get(4), 255.0) as f32 / 255.0;
+                let g = val_f64(args.get(5), 255.0) as f32 / 255.0;
+                let b = val_f64(args.get(6), 255.0) as f32 / 255.0;
+                macroquad::prelude::draw_sphere(
+                    macroquad::prelude::vec3(x, y, z),
+                    rad,
+                    None,
+                    macroquad::prelude::Color::new(r, g, b, 1.0),
+                );
+                Ok(Value::Null)
+            }
+            "gfx_grid_3d" => {
+                let slices = args.first().and_then(|v| match v {
+                    Value::Int(i) => Some(*i as u32),
+                    _ => None,
+                }).unwrap_or(20);
+                let spacing = args.get(1).and_then(|v| match v {
+                    Value::Int(i) => Some(*i as f32),
+                    Value::Float(f) => Some(*f as f32),
+                    _ => None,
+                }).unwrap_or(1.0);
+                macroquad::prelude::draw_grid(
+                    slices,
+                    spacing,
+                    macroquad::prelude::GRAY,
+                    macroquad::prelude::DARKGRAY,
+                );
+                Ok(Value::Null)
+            }
+            "gfx_load_obj" => {
+                let path = match args.first() {
+                    Some(Value::Str(s)) => s.clone(),
+                    _ => return Err("gfx_load_obj() requires a file path string".to_string()),
+                };
+                let content = std::fs::read_to_string(&path)
+                    .map_err(|e| format!("Failed to read OBJ '{}': {}", path, e))?;
+                let mut positions: Vec<macroquad::prelude::Vec3> = Vec::new();
+                let mut vertices: Vec<macroquad::prelude::Vertex> = Vec::new();
+                let mut indices: Vec<u16> = Vec::new();
+                for line in content.lines() {
+                    let parts: Vec<&str> = line.split_whitespace().collect();
+                    if parts.first() == Some(&"v") && parts.len() >= 4 {
+                        let x: f32 = parts[1].parse().unwrap_or(0.0);
+                        let y: f32 = parts[2].parse().unwrap_or(0.0);
+                        let z: f32 = parts[3].parse().unwrap_or(0.0);
+                        positions.push(macroquad::prelude::vec3(x, y, z));
+                    } else if parts.first() == Some(&"f") && parts.len() >= 4 {
+                        let mut face_idx = Vec::new();
+                        for p in &parts[1..] {
+                            let vi_str = p.split('/').next().unwrap_or("1");
+                            if let Ok(vi) = vi_str.parse::<usize>() {
+                                if vi >= 1 && vi <= positions.len() {
+                                    let idx = vertices.len() as u16;
+                                    vertices.push(macroquad::prelude::Vertex {
+                                        position: positions[vi - 1],
+                                        uv: macroquad::prelude::vec2(0.0, 0.0),
+                                        color: [255, 255, 255, 255],
+                                        normal: macroquad::prelude::vec4(0.0, 1.0, 0.0, 0.0),
+                                    });
+                                    face_idx.push(idx);
+                                }
+                            }
+                        }
+                        for k in 1..face_idx.len().saturating_sub(1) {
+                            indices.push(face_idx[0]);
+                            indices.push(face_idx[k]);
+                            indices.push(face_idx[k + 1]);
+                        }
+                    }
+                }
+                let mesh = macroquad::prelude::Mesh {
+                    vertices,
+                    indices,
+                    texture: None,
+                };
+                let id = GFX_MODELS.with(|m| {
+                    let mut v = m.borrow_mut();
+                    v.push(mesh);
+                    v.len() - 1
+                });
+                Ok(Value::Int(id as i64))
+            }
+            "gfx_draw_model" => {
+                let val_f64 = |v: Option<&Value>, d: f64| match v {
+                    Some(Value::Int(i)) => *i as f64,
+                    Some(Value::Float(f)) => *f,
+                    _ => d,
+                };
+                let id = match args.first() {
+                    Some(Value::Int(i)) if *i >= 0 => *i as usize,
+                    _ => return Err("gfx_draw_model() requires a valid model id".to_string()),
+                };
+                let x = val_f64(args.get(1), 0.0) as f32;
+                let y = val_f64(args.get(2), 0.0) as f32;
+                let z = val_f64(args.get(3), 0.0) as f32;
+                let scale = val_f64(args.get(4), 1.0) as f32;
+                let r = (val_f64(args.get(5), 255.0) as u8);
+                let g = (val_f64(args.get(6), 255.0) as u8);
+                let b = (val_f64(args.get(7), 255.0) as u8);
+                GFX_MODELS.with(|m| {
+                    let v = m.borrow();
+                    if let Some(mesh) = v.get(id) {
+                        let transformed = macroquad::prelude::Mesh {
+                            vertices: mesh
+                                .vertices
+                                .iter()
+                                .map(|vx| macroquad::prelude::Vertex {
+                                    position: macroquad::prelude::vec3(
+                                        vx.position.x * scale + x,
+                                        vx.position.y * scale + y,
+                                        vx.position.z * scale + z,
+                                    ),
+                                    uv: vx.uv,
+                                    color: [r, g, b, 255],
+                                    normal: vx.normal,
+                                })
+                                .collect(),
+                            indices: mesh.indices.clone(),
+                            texture: None,
+                        };
+                        macroquad::prelude::draw_mesh(&transformed);
+                    }
+                });
+                Ok(Value::Null)
             }
             "gfx_run" => {
                 let val_f64 = |v: Option<&Value>, d: f64| match v {
