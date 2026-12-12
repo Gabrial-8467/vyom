@@ -260,7 +260,6 @@ thread_local! {
     static GFX_TEXTURES: RefCell<Vec<macroquad::prelude::Texture2D>> = RefCell::new(Vec::new());
     static GFX_MODELS: RefCell<Vec<macroquad::prelude::Mesh>> = RefCell::new(Vec::new());
     static NET_SOCKETS: RefCell<Vec<std::net::UdpSocket>> = RefCell::new(Vec::new());
-    static SFX_SOUNDS: RefCell<Vec<macroquad::audio::Sound>> = RefCell::new(Vec::new());
 }
 
 pub struct VM {
@@ -338,8 +337,6 @@ impl VM {
             "net_udp_bind",
             "net_udp_send",
             "net_udp_recv",
-            "sfx_load",
-            "sfx_play",
         ] {
             globals.insert(name.to_string(), Value::Builtin(name.to_string()));
         }
@@ -1390,88 +1387,6 @@ impl VM {
                     ])))),
                     None => Ok(Value::Null),
                 }
-            }
-            "sfx_load" => {
-                let path = match args.first() {
-                    Some(Value::Str(s)) => s.clone(),
-                    _ => return Err("sfx_load() requires a file path string".to_string()),
-                };
-                let bytes = std::fs::read(&path)
-                    .map_err(|e| format!("Failed to read audio '{}': {}", path, e))?;
-                let mut fut = std::pin::pin!(macroquad::audio::load_sound_from_bytes(&bytes));
-                let waker = std::task::Waker::noop();
-                let mut cx = std::task::Context::from_waker(&waker);
-                let sound = match fut.as_mut().poll(&mut cx) {
-                    std::task::Poll::Ready(Ok(s)) => s,
-                    std::task::Poll::Ready(Err(e)) => {
-                        return Err(format!("Failed to decode audio '{}': {:?}", path, e))
-                    }
-                    std::task::Poll::Pending => {
-                        return Err(format!("Audio loading pending for '{}'", path))
-                    }
-                };
-                let id = SFX_SOUNDS.with(|s| {
-                    let mut v = s.borrow_mut();
-                    v.push(sound);
-                    v.len() - 1
-                });
-                Ok(Value::Int(id as i64))
-            }
-            "sfx_play" => {
-                let id = match args.first() {
-                    Some(Value::Int(i)) if *i >= 0 => *i as usize,
-                    _ => return Err("sfx_play() requires a valid sound id".to_string()),
-                };
-                let looped = matches!(args.get(1), Some(Value::Bool(true)));
-                SFX_SOUNDS.with(|s| {
-                    let v = s.borrow();
-                    if let Some(sound) = v.get(id) {
-                        macroquad::audio::play_sound(
-                            sound,
-                            macroquad::audio::PlaySoundParams {
-                                looped,
-                                volume: 1.0,
-                            },
-                        );
-                    }
-                });
-                Ok(Value::Null)
-            }
-            "gfx_run" => {
-                let val_f64 = |v: Option<&Value>, d: f64| match v {
-                    Some(Value::Int(i)) => *i as f64,
-                    Some(Value::Float(f)) => *f,
-                    _ => d,
-                };
-                let w = val_f64(args.first(), 800.0) as i32;
-                let h = val_f64(args.get(1), 600.0) as i32;
-                let title = args
-                    .get(2)
-                    .map(|v| v.to_display())
-                    .unwrap_or_else(|| "Vyom Game".to_string());
-                let update_fn = match args.get(3) {
-                    Some(Value::Function(f)) => f.clone(),
-                    _ => return Err("gfx_run() requires a function".to_string()),
-                };
-                let mut loop_vm = VM::new();
-                std::mem::swap(&mut loop_vm, self);
-                let conf = macroquad::prelude::Conf {
-                    window_title: title,
-                    window_width: w,
-                    window_height: h,
-                    ..Default::default()
-                };
-                macroquad::Window::from_config(conf, async move {
-                    loop {
-                        let dt = macroquad::prelude::get_frame_time() as f64;
-                        if let Err(e) = loop_vm.call_function(&update_fn, vec![Value::Float(dt)]) {
-                            eprintln!("Game error: {}", e);
-                            break;
-                        }
-                        macroquad::prelude::next_frame().await;
-                    }
-                });
-                Ok(Value::Null)
             }
             _ => Err(format!("Unknown builtin '{}'", name)),
         }

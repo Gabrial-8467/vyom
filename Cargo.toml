@@ -8,4 +8,4 @@ name = "vyom"
 path = "src/main.rs"
 
 [dependencies]
-macroquad = { version = "0.4", features = ["audio"] }
+macroquad = "0.4"
