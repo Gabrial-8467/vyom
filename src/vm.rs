@@ -255,6 +255,11 @@ pub struct DebugState {
     pub last_paused_line: Option<(usize, usize)>, // (call_depth, line)
 }
 
+thread_local! {
+    static GFX_FONTS: RefCell<Vec<macroquad::prelude::Font>> = RefCell::new(Vec::new());
+    static GFX_TEXTURES: RefCell<Vec<macroquad::prelude::Texture2D>> = RefCell::new(Vec::new());
+}
+
 pub struct VM {
     pub globals: HashMap<String, Value>,
     stack: Vec<Value>,
@@ -312,9 +317,14 @@ impl VM {
             "gfx_rect",
             "gfx_circle",
             "gfx_text",
+            "gfx_load_font",
+            "gfx_text_font",
+            "gfx_load_texture",
+            "gfx_draw_sprite",
             "gfx_key_down",
             "gfx_mouse_pos",
             "gfx_mouse_down",
+            "gfx_touches",
         ] {
             globals.insert(name.to_string(), Value::Builtin(name.to_string()));
         }
@@ -979,6 +989,108 @@ impl VM {
                 );
                 Ok(Value::Null)
             }
+            "gfx_load_font" => {
+                let path = match args.first() {
+                    Some(Value::Str(s)) => s.clone(),
+                    _ => return Err("gfx_load_font() requires a file path string".to_string()),
+                };
+                let bytes = std::fs::read(&path)
+                    .map_err(|e| format!("Failed to read font '{}': {}", path, e))?;
+                let font = macroquad::prelude::load_ttf_font_from_bytes(&bytes)
+                    .map_err(|e| format!("Failed to parse font '{}': {:?}", path, e))?;
+                let id = GFX_FONTS.with(|f| {
+                    let mut v = f.borrow_mut();
+                    v.push(font);
+                    v.len() - 1
+                });
+                Ok(Value::Int(id as i64))
+            }
+            "gfx_text_font" => {
+                let val_f64 = |v: Option<&Value>, d: f64| match v {
+                    Some(Value::Int(i)) => *i as f64,
+                    Some(Value::Float(f)) => *f,
+                    _ => d,
+                };
+                let id = match args.first() {
+                    Some(Value::Int(i)) if *i >= 0 => *i as usize,
+                    _ => return Err("gfx_text_font() requires a valid font id".to_string()),
+                };
+                let txt = args
+                    .get(1)
+                    .map(|v| v.to_display())
+                    .unwrap_or_default();
+                let x = val_f64(args.get(2), 0.0) as f32;
+                let y = val_f64(args.get(3), 0.0) as f32;
+                let size = val_f64(args.get(4), 20.0) as u16;
+                let r = val_f64(args.get(5), 255.0) as f32 / 255.0;
+                let g = val_f64(args.get(6), 255.0) as f32 / 255.0;
+                let b = val_f64(args.get(7), 255.0) as f32 / 255.0;
+                GFX_FONTS.with(|f| {
+                    let v = f.borrow();
+                    if let Some(font) = v.get(id) {
+                        macroquad::prelude::draw_text_ex(
+                            &txt,
+                            x,
+                            y,
+                            macroquad::prelude::TextParams {
+                                font: Some(font),
+                                font_size: size,
+                                color: macroquad::prelude::Color::new(r, g, b, 1.0),
+                                ..Default::default()
+                            },
+                        );
+                    }
+                });
+                Ok(Value::Null)
+            }
+            "gfx_load_texture" => {
+                let path = match args.first() {
+                    Some(Value::Str(s)) => s.clone(),
+                    _ => return Err("gfx_load_texture() requires a file path string".to_string()),
+                };
+                let bytes = std::fs::read(&path)
+                    .map_err(|e| format!("Failed to read texture '{}': {}", path, e))?;
+                let tex = macroquad::prelude::Texture2D::from_file_with_format(&bytes, None);
+                let id = GFX_TEXTURES.with(|t| {
+                    let mut v = t.borrow_mut();
+                    v.push(tex);
+                    v.len() - 1
+                });
+                Ok(Value::Int(id as i64))
+            }
+            "gfx_draw_sprite" => {
+                let val_f64 = |v: Option<&Value>, d: f64| match v {
+                    Some(Value::Int(i)) => *i as f64,
+                    Some(Value::Float(f)) => *f,
+                    _ => d,
+                };
+                let id = match args.first() {
+                    Some(Value::Int(i)) if *i >= 0 => *i as usize,
+                    _ => return Err("gfx_draw_sprite() requires a valid texture id".to_string()),
+                };
+                let x = val_f64(args.get(1), 0.0) as f32;
+                let y = val_f64(args.get(2), 0.0) as f32;
+                let w = val_f64(args.get(3), 32.0) as f32;
+                let h = val_f64(args.get(4), 32.0) as f32;
+                let rot_deg = val_f64(args.get(5), 0.0) as f32;
+                GFX_TEXTURES.with(|t| {
+                    let v = t.borrow();
+                    if let Some(tex) = v.get(id) {
+                        macroquad::prelude::draw_texture_ex(
+                            tex,
+                            x,
+                            y,
+                            macroquad::prelude::WHITE,
+                            macroquad::prelude::DrawTextureParams {
+                                dest_size: Some(macroquad::prelude::vec2(w, h)),
+                                rotation: rot_deg.to_radians(),
+                                ..Default::default()
+                            },
+                        );
+                    }
+                });
+                Ok(Value::Null)
+            }
             "gfx_key_down" => {
                 let k = match args.first() {
                     Some(Value::Str(s)) => s.to_ascii_uppercase(),
@@ -1011,6 +1123,20 @@ impl VM {
             "gfx_mouse_down" => Ok(Value::Bool(macroquad::prelude::is_mouse_button_down(
                 macroquad::prelude::MouseButton::Left,
             ))),
+            "gfx_touches" => {
+                let ts = macroquad::prelude::touches();
+                let list: Vec<Value> = ts
+                    .into_iter()
+                    .map(|t| {
+                        Value::List(Rc::new(RefCell::new(vec![
+                            Value::Int(t.id as i64),
+                            Value::Float(t.position.x as f64),
+                            Value::Float(t.position.y as f64),
+                        ])))
+                    })
+                    .collect();
+                Ok(Value::List(Rc::new(RefCell::new(list))))
+            }
             "gfx_run" => {
                 let val_f64 = |v: Option<&Value>, d: f64| match v {
                     Some(Value::Int(i)) => *i as f64,
