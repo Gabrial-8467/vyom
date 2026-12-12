@@ -307,6 +307,14 @@ impl VM {
             "env",
             "toInt",
             "toFloat",
+            "gfx_run",
+            "gfx_clear",
+            "gfx_rect",
+            "gfx_circle",
+            "gfx_text",
+            "gfx_key_down",
+            "gfx_mouse_pos",
+            "gfx_mouse_down",
         ] {
             globals.insert(name.to_string(), Value::Builtin(name.to_string()));
         }
@@ -530,7 +538,7 @@ impl VM {
         self.run_frame(code, locals, cells)
     }
 
-    fn call_builtin(&self, name: &str, args: Vec<Value>) -> Result<Value, String> {
+    fn call_builtin(&mut self, name: &str, args: Vec<Value>) -> Result<Value, String> {
         match name {
             "show" => {
                 if args.len() == 1 {
@@ -892,6 +900,153 @@ impl VM {
                     .map_err(|_| format!("Cannot convert '{}' to float", s)),
                 _ => Err("toFloat() unsupported type".to_string()),
             },
+            "gfx_clear" => {
+                let val_f64 = |v: Option<&Value>, d: f64| match v {
+                    Some(Value::Int(i)) => *i as f64,
+                    Some(Value::Float(f)) => *f,
+                    _ => d,
+                };
+                let r = val_f64(args.first(), 0.0) as f32 / 255.0;
+                let g = val_f64(args.get(1), 0.0) as f32 / 255.0;
+                let b = val_f64(args.get(2), 0.0) as f32 / 255.0;
+                macroquad::prelude::clear_background(macroquad::prelude::Color::new(r, g, b, 1.0));
+                Ok(Value::Null)
+            }
+            "gfx_rect" => {
+                let val_f64 = |v: Option<&Value>, d: f64| match v {
+                    Some(Value::Int(i)) => *i as f64,
+                    Some(Value::Float(f)) => *f,
+                    _ => d,
+                };
+                let x = val_f64(args.first(), 0.0) as f32;
+                let y = val_f64(args.get(1), 0.0) as f32;
+                let w = val_f64(args.get(2), 10.0) as f32;
+                let h = val_f64(args.get(3), 10.0) as f32;
+                let r = val_f64(args.get(4), 255.0) as f32 / 255.0;
+                let g = val_f64(args.get(5), 255.0) as f32 / 255.0;
+                let b = val_f64(args.get(6), 255.0) as f32 / 255.0;
+                macroquad::prelude::draw_rectangle(
+                    x,
+                    y,
+                    w,
+                    h,
+                    macroquad::prelude::Color::new(r, g, b, 1.0),
+                );
+                Ok(Value::Null)
+            }
+            "gfx_circle" => {
+                let val_f64 = |v: Option<&Value>, d: f64| match v {
+                    Some(Value::Int(i)) => *i as f64,
+                    Some(Value::Float(f)) => *f,
+                    _ => d,
+                };
+                let x = val_f64(args.first(), 0.0) as f32;
+                let y = val_f64(args.get(1), 0.0) as f32;
+                let rad = val_f64(args.get(2), 10.0) as f32;
+                let r = val_f64(args.get(3), 255.0) as f32 / 255.0;
+                let g = val_f64(args.get(4), 255.0) as f32 / 255.0;
+                let b = val_f64(args.get(5), 255.0) as f32 / 255.0;
+                macroquad::prelude::draw_circle(
+                    x,
+                    y,
+                    rad,
+                    macroquad::prelude::Color::new(r, g, b, 1.0),
+                );
+                Ok(Value::Null)
+            }
+            "gfx_text" => {
+                let val_f64 = |v: Option<&Value>, d: f64| match v {
+                    Some(Value::Int(i)) => *i as f64,
+                    Some(Value::Float(f)) => *f,
+                    _ => d,
+                };
+                let txt = args
+                    .first()
+                    .map(|v| v.to_display())
+                    .unwrap_or_default();
+                let x = val_f64(args.get(1), 0.0) as f32;
+                let y = val_f64(args.get(2), 0.0) as f32;
+                let size = val_f64(args.get(3), 20.0) as f32;
+                let r = val_f64(args.get(4), 255.0) as f32 / 255.0;
+                let g = val_f64(args.get(5), 255.0) as f32 / 255.0;
+                let b = val_f64(args.get(6), 255.0) as f32 / 255.0;
+                macroquad::prelude::draw_text(
+                    &txt,
+                    x,
+                    y,
+                    size,
+                    macroquad::prelude::Color::new(r, g, b, 1.0),
+                );
+                Ok(Value::Null)
+            }
+            "gfx_key_down" => {
+                let k = match args.first() {
+                    Some(Value::Str(s)) => s.to_ascii_uppercase(),
+                    _ => return Ok(Value::Bool(false)),
+                };
+                use macroquad::prelude::{is_key_down, KeyCode};
+                let kc = match k.as_str() {
+                    "W" => Some(KeyCode::W),
+                    "A" => Some(KeyCode::A),
+                    "S" => Some(KeyCode::S),
+                    "D" => Some(KeyCode::D),
+                    "UP" => Some(KeyCode::Up),
+                    "DOWN" => Some(KeyCode::Down),
+                    "LEFT" => Some(KeyCode::Left),
+                    "RIGHT" => Some(KeyCode::Right),
+                    "SPACE" => Some(KeyCode::Space),
+                    "ENTER" => Some(KeyCode::Enter),
+                    "ESCAPE" | "ESC" => Some(KeyCode::Escape),
+                    _ => None,
+                };
+                Ok(Value::Bool(kc.map(is_key_down).unwrap_or(false)))
+            }
+            "gfx_mouse_pos" => {
+                let (mx, my) = macroquad::prelude::mouse_position();
+                Ok(Value::List(Rc::new(RefCell::new(vec![
+                    Value::Float(mx as f64),
+                    Value::Float(my as f64),
+                ]))))
+            }
+            "gfx_mouse_down" => Ok(Value::Bool(macroquad::prelude::is_mouse_button_down(
+                macroquad::prelude::MouseButton::Left,
+            ))),
+            "gfx_run" => {
+                let val_f64 = |v: Option<&Value>, d: f64| match v {
+                    Some(Value::Int(i)) => *i as f64,
+                    Some(Value::Float(f)) => *f,
+                    _ => d,
+                };
+                let w = val_f64(args.first(), 800.0) as i32;
+                let h = val_f64(args.get(1), 600.0) as i32;
+                let title = args
+                    .get(2)
+                    .map(|v| v.to_display())
+                    .unwrap_or_else(|| "Vyom Game".to_string());
+                let update_fn = match args.get(3) {
+                    Some(Value::Function(f)) => f.clone(),
+                    _ => return Err("gfx_run() requires a function".to_string()),
+                };
+                let mut loop_vm = VM::new();
+                std::mem::swap(&mut loop_vm, self);
+                let conf = macroquad::prelude::Conf {
+                    window_title: title,
+                    window_width: w,
+                    window_height: h,
+                    ..Default::default()
+                };
+                macroquad::Window::from_config(conf, async move {
+                    loop {
+                        let dt = macroquad::prelude::get_frame_time() as f64;
+                        if let Err(e) = loop_vm.call_function(&update_fn, vec![Value::Float(dt)]) {
+                            eprintln!("Game error: {}", e);
+                            break;
+                        }
+                        macroquad::prelude::next_frame().await;
+                    }
+                });
+                Ok(Value::Null)
+            }
             _ => Err(format!("Unknown builtin '{}'", name)),
         }
     }
