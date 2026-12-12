@@ -63,6 +63,7 @@ pub enum TokenType {
     Interface,
     Abstract,
     Static,
+    TypeKeyword,
     Public,
     Private,
     Protected,
@@ -374,6 +375,9 @@ impl Lexer {
             "this" => TokenType::This,
             "super" => TokenType::Super,
             "import" => TokenType::Import,
+            "int" | "float" | "number" | "string" | "bool" | "list" | "tuple" | "dict" | "any" => {
+                TokenType::TypeKeyword
+            }
             _ => TokenType::Ident,
         };
         self.add_token(ty, LiteralVal::None);

@@ -625,9 +625,33 @@ pub fn run_ide(initial_file: Option<&str>) {
                     }
                 }
                 b if b >= 0x20 => {
-                    let ch = b as char;
-                    state.insert_char(ch);
-                    state.refresh_diagnostics();
+                    if b < 0x80 {
+                        state.insert_char(b as char);
+                        state.refresh_diagnostics();
+                    } else {
+                        let extra = if (b & 0xE0) == 0xC0 {
+                            1
+                        } else if (b & 0xF0) == 0xE0 {
+                            2
+                        } else if (b & 0xF8) == 0xF0 {
+                            3
+                        } else {
+                            0
+                        };
+                        if extra > 0 {
+                            let mut utf8 = vec![b];
+                            let mut rest = vec![0u8; extra];
+                            if stdin.read_exact(&mut rest).is_ok() {
+                                utf8.extend_from_slice(&rest);
+                                if let Ok(s) = std::str::from_utf8(&utf8) {
+                                    for ch in s.chars() {
+                                        state.insert_char(ch);
+                                    }
+                                    state.refresh_diagnostics();
+                                }
+                            }
+                        }
+                    }
                 }
                 _ => {}
             }

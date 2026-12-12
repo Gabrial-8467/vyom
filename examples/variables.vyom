@@ -25,11 +25,11 @@ var result = (x + y) * 2;
 show("result = (x + y) * 2 =", result);
 
 // Variable types
-var number = 42;
+var num = 42;
 var text = "Hello, Vyom!";
 var boolean = true;
 var null_value = null;
-show("Number:", number);
+show("Number:", num);
 show("Text:", text);
 show("Boolean:", boolean);
 show("Null:", null_value);

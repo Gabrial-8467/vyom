@@ -10,6 +10,7 @@ use vyom::lexer::Lexer;
 use vyom::line_editor::LineEditor;
 use vyom::lsp::{self, json_escape};
 use vyom::parser::Parser;
+use vyom::pkg;
 use vyom::type_checker::TypeChecker;
 use vyom::vm::VM;
 
@@ -68,7 +69,7 @@ fn run_source_str(src: &str, name: &str, vm: &mut VM, print_stats: bool) -> Resu
 fn run_repl() {
     let mut vm = VM::new();
     let mut editor = LineEditor::new();
-    println!("Vyom REPL (Rust VM) — type 'help', 'quit', or Ctrl-D to exit");
+    println!("Vyom REPL — type 'help', 'quit', or Ctrl-D to exit");
     let mut buf = String::new();
     let mut depth: i32 = 0;
 
@@ -96,7 +97,13 @@ fn run_repl() {
             println!("  help              show this help");
             println!("  .load <file>      load and re-run a .vyom file");
             println!("  .run <file>       alias for .load");
+            println!("  /clear / /cls     clear the terminal");
             println!("  quit / exit       exit the REPL");
+            continue;
+        }
+        if buf.is_empty() && (trimmed == "/clear" || trimmed == "/cls") {
+            print!("\x1b[2J\x1b[H");
+            let _ = std::io::Write::flush(&mut io::stdout());
             continue;
         }
         if buf.is_empty() && (trimmed.starts_with(".load ") || trimmed.starts_with(".run ")) {
@@ -129,7 +136,30 @@ fn run_repl() {
         if src.trim().is_empty() {
             continue;
         }
-        if let Err(e) = run_source_str(&src, "<repl>", &mut vm, false) {
+        let eval_src = {
+            let trimmed_src = src.trim();
+            if !trimmed_src.starts_with("show(")
+                && !trimmed_src.starts_with("var ")
+                && !trimmed_src.starts_with("let ")
+                && !trimmed_src.starts_with("const ")
+                && !trimmed_src.starts_with("fn ")
+                && !trimmed_src.starts_with("class ")
+                && !trimmed_src.starts_with("if ")
+                && !trimmed_src.starts_with("while ")
+                && !trimmed_src.starts_with("for ")
+                && !trimmed_src.starts_with("loop ")
+                && !trimmed_src.starts_with("match ")
+                && !trimmed_src.starts_with("try ")
+                && !trimmed_src.starts_with("import ")
+                && trimmed_src.ends_with(';')
+                && !trimmed_src[..trimmed_src.len() - 1].contains(';')
+            {
+                format!("show({});", &trimmed_src[..trimmed_src.len() - 1])
+            } else {
+                src
+            }
+        };
+        if let Err(e) = run_source_str(&eval_src, "<repl>", &mut vm, false) {
             eprintln!("{}", e);
         }
     }
@@ -504,6 +534,47 @@ fn main() {
             cmd_init(args.get(2).map(|s| s.as_str()));
             return;
         }
+        "add" => {
+            let Some(source) = args.get(2) else {
+                eprintln!("Usage: vyom add <repo|path> [--as <name>]");
+                process::exit(1);
+            };
+            let alias = if args.get(3).map(|s| s.as_str()) == Some("--as") {
+                args.get(4).map(|s| s.as_str())
+            } else {
+                None
+            };
+            if let Err(e) = pkg::cmd_add(source, alias) {
+                eprintln!("{}", e);
+                process::exit(1);
+            }
+            return;
+        }
+        "install" | "i" => {
+            if let Err(e) = pkg::cmd_install() {
+                eprintln!("{}", e);
+                process::exit(1);
+            }
+            return;
+        }
+        "remove" | "rm" => {
+            let Some(name) = args.get(2) else {
+                eprintln!("Usage: vyom remove <name>");
+                process::exit(1);
+            };
+            if let Err(e) = pkg::cmd_remove(name) {
+                eprintln!("{}", e);
+                process::exit(1);
+            }
+            return;
+        }
+        "list" | "ls" => {
+            if let Err(e) = pkg::cmd_list() {
+                eprintln!("{}", e);
+                process::exit(1);
+            }
+            return;
+        }
         "test" => {
             cmd_test(args.get(2).map(|s| s.as_str()));
             return;
@@ -633,13 +704,19 @@ fn cmd_init(name_opt: Option<&str>) {
             "fn main() {{\n    show(\"Hello from {}!\");\n}}\n\nmain();\n",
             proj_name
         );
-        let _ = fs::write(&main_file, main_src);
+        if let Err(e) = fs::write(&main_file, main_src) {
+            eprintln!("Error writing {}: {}", main_file.display(), e);
+            process::exit(1);
+        }
     }
 
     let test_file = root.join("tests/basic_test.vyom");
     if !test_file.exists() {
         let test_src = "var x = 2 + 2;\nassert(x == 4, \"math works\");\nshow(\"basic_test passed\");\n";
-        let _ = fs::write(&test_file, test_src);
+        if let Err(e) = fs::write(&test_file, test_src) {
+            eprintln!("Error writing {}: {}", test_file.display(), e);
+            process::exit(1);
+        }
     }
 
     println!("Initialized Vyom project '{}' at {}", proj_name, root.display());

@@ -500,14 +500,18 @@ impl LspServer {
                 Some(format!("{{\"jsonrpc\":\"2.0\",\"id\":{},\"result\":[{}]}}", id, syms.join(",")))
             }
             "shutdown" => {
-                self.running = false;
                 id_raw.map(|id| format!("{{\"jsonrpc\":\"2.0\",\"id\":{},\"result\":null}}", id))
             }
             "exit" => {
                 self.running = false;
                 None
             }
-            _ => None,
+            _ => id_raw.map(|id| {
+                format!(
+                    "{{\"jsonrpc\":\"2.0\",\"id\":{},\"error\":{{\"code\":-32601,\"message\":\"Method not found\"}}}}",
+                    id
+                )
+            }),
         }
     }
 
@@ -534,7 +538,10 @@ impl LspServer {
                     }
                 }
             }
-            let Some(len) = content_length else { continue };
+            let Some(len) = content_length else { return };
+            if len > 16 * 1024 * 1024 {
+                return;
+            }
             let mut buf = vec![0u8; len];
             if lock.read_exact(&mut buf).is_err() {
                 return;
@@ -689,6 +696,21 @@ fn parse_json(s: &str) -> Result<JsonVal, ()> {
                     'n' => out.push('\n'),
                     'r' => out.push('\r'),
                     't' => out.push('\t'),
+                    'b' => out.push('\x08'),
+                    'f' => out.push('\x0c'),
+                    'u' => {
+                        if *p + 4 > c.len() {
+                            return Err(());
+                        }
+                        let hex: String = c[*p..*p + 4].iter().collect();
+                        *p += 4;
+                        let code = u32::from_str_radix(&hex, 16).map_err(|_| ())?;
+                        if let Some(uc) = char::from_u32(code) {
+                            out.push(uc);
+                        } else {
+                            return Err(());
+                        }
+                    }
                     o => out.push(o),
                 }
             } else {
@@ -777,6 +799,15 @@ fn parse_json(s: &str) -> Result<JsonVal, ()> {
                 }
                 while *p < c.len() && (c[*p].is_ascii_digit() || c[*p] == '.') {
                     *p += 1;
+                }
+                if *p < c.len() && (c[*p] == 'e' || c[*p] == 'E') {
+                    *p += 1;
+                    if *p < c.len() && (c[*p] == '+' || c[*p] == '-') {
+                        *p += 1;
+                    }
+                    while *p < c.len() && c[*p].is_ascii_digit() {
+                        *p += 1;
+                    }
                 }
                 let s: String = c[start..*p].iter().collect();
                 s.parse::<f64>().map(JsonVal::Num).map_err(|_| ())

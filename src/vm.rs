@@ -214,6 +214,9 @@ impl Value {
             (Value::Float(a), Value::Int(b)) => *a == (*b as f64),
             (Value::Str(a), Value::Str(b)) => a == b,
             (Value::List(a), Value::List(b)) => {
+                if Rc::ptr_eq(a, b) {
+                    return true;
+                }
                 let la = a.borrow();
                 let lb = b.borrow();
                 la.len() == lb.len() && la.iter().zip(lb.iter()).all(|(x, y)| x.eq_val(y))
@@ -693,12 +696,18 @@ impl VM {
                 let mut cur = start;
                 while (step > 0 && cur < stop) || (step < 0 && cur > stop) {
                     out.push(Value::Int(cur));
-                    cur += step;
+                    match cur.checked_add(step) {
+                        Some(next) => cur = next,
+                        None => break,
+                    }
                 }
                 Ok(Value::List(Rc::new(RefCell::new(out))))
             }
             "abs" => match args.first() {
-                Some(Value::Int(i)) => Ok(Value::Int(i.abs())),
+                Some(Value::Int(i)) => i
+                    .checked_abs()
+                    .map(Value::Int)
+                    .ok_or_else(|| "integer overflow in abs()".to_string()),
                 Some(Value::Float(f)) => Ok(Value::Float(f.abs())),
                 _ => Err("abs() expects a number".to_string()),
             },
@@ -719,7 +728,19 @@ impl VM {
             },
             "pow" => match (args.first(), args.get(1)) {
                 (Some(Value::Int(a)), Some(Value::Int(b))) if *b >= 0 => {
-                    Ok(Value::Int(a.pow(*b as u32)))
+                    if *b <= u32::MAX as i64 {
+                        a.checked_pow(*b as u32)
+                            .map(Value::Int)
+                            .ok_or_else(|| "integer overflow in pow()".to_string())
+                    } else if *a == 1 {
+                        Ok(Value::Int(1))
+                    } else if *a == 0 {
+                        Ok(Value::Int(0))
+                    } else if *a == -1 {
+                        Ok(Value::Int(if b % 2 == 0 { 1 } else { -1 }))
+                    } else {
+                        Err("integer overflow in pow()".to_string())
+                    }
                 }
                 (Some(a), Some(b)) => {
                     let fa = match a {
@@ -1058,7 +1079,10 @@ impl VM {
                         let res = match (a, b) {
                             (Value::Str(sa), b) => Value::Str(format!("{}{}", sa, b.to_display())),
                             (a, Value::Str(sb)) => Value::Str(format!("{}{}", a.to_display(), sb)),
-                            (Value::Int(x), Value::Int(y)) => Value::Int(x + y),
+                            (Value::Int(x), Value::Int(y)) => Value::Int(
+                                x.checked_add(y)
+                                    .ok_or_else(|| "integer overflow".to_string())?,
+                            ),
                             (Value::Float(x), Value::Float(y)) => Value::Float(x + y),
                             (Value::Int(x), Value::Float(y)) => Value::Float((x as f64) + y),
                             (Value::Float(x), Value::Int(y)) => Value::Float(x + (y as f64)),
@@ -1070,7 +1094,10 @@ impl VM {
                         let b = self.stack.pop().unwrap();
                         let a = self.stack.pop().unwrap();
                         let res = match (a, b) {
-                            (Value::Int(x), Value::Int(y)) => Value::Int(x - y),
+                            (Value::Int(x), Value::Int(y)) => Value::Int(
+                                x.checked_sub(y)
+                                    .ok_or_else(|| "integer overflow".to_string())?,
+                            ),
                             (Value::Float(x), Value::Float(y)) => Value::Float(x - y),
                             (Value::Int(x), Value::Float(y)) => Value::Float((x as f64) - y),
                             (Value::Float(x), Value::Int(y)) => Value::Float(x - (y as f64)),
@@ -1082,7 +1109,10 @@ impl VM {
                         let b = self.stack.pop().unwrap();
                         let a = self.stack.pop().unwrap();
                         let res = match (a, b) {
-                            (Value::Int(x), Value::Int(y)) => Value::Int(x * y),
+                            (Value::Int(x), Value::Int(y)) => Value::Int(
+                                x.checked_mul(y)
+                                    .ok_or_else(|| "integer overflow".to_string())?,
+                            ),
                             (Value::Float(x), Value::Float(y)) => Value::Float(x * y),
                             (Value::Int(x), Value::Float(y)) => Value::Float((x as f64) * y),
                             (Value::Float(x), Value::Int(y)) => Value::Float(x * (y as f64)),
@@ -1113,7 +1143,10 @@ impl VM {
                                 if y == 0 {
                                     return Err("modulo by zero".to_string());
                                 }
-                                Value::Int(x % y)
+                                Value::Int(
+                                    x.checked_rem(y)
+                                        .ok_or_else(|| "integer overflow".to_string())?,
+                                )
                             }
                             (Value::Float(x), Value::Float(y)) => {
                                 if y == 0.0 {
@@ -1140,7 +1173,10 @@ impl VM {
                     Op::Negate => {
                         let v = self.stack.pop().unwrap();
                         match v {
-                            Value::Int(i) => self.stack.push(Value::Int(-i)),
+                            Value::Int(i) => self.stack.push(Value::Int(
+                                i.checked_neg()
+                                    .ok_or_else(|| "integer overflow".to_string())?,
+                            )),
                             Value::Float(f) => self.stack.push(Value::Float(-f)),
                             _ => return Err("Unary '-' expects a number".to_string()),
                         }
@@ -1358,7 +1394,14 @@ impl VM {
                                     if is_const && inst.fields.borrow().contains_key(name) {
                                         // Allow setting inside `init`, block reassignment if already initialized?
                                         // Actually block reassignment of `const` instance fields from outside `init`
-                                        let in_init = self.call_stack.last().map(|s| s.ends_with(".init")).unwrap_or(false);
+                                        let in_init = self
+                                            .call_stack
+                                            .last()
+                                            .map(|s| {
+                                                s == &format!("{}.init", owner)
+                                                    || s == &format!("{}.init", inst.class.name)
+                                            })
+                                            .unwrap_or(false);
                                         if !in_init {
                                             return Err(format!("Attempt to assign to constant field '{}.{}'", owner, name));
                                         }

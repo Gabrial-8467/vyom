@@ -373,7 +373,7 @@ fn fold_expr(expr: &Expr) -> Option<ConstVal> {
         Expr::Literal(LiteralVal::Float(f), None) => Some(ConstVal::Float(*f)),
         Expr::Grouping(inner) => fold_expr(inner),
         Expr::Unary { op, operand } if op == "-" => match fold_expr(operand)? {
-            ConstVal::Int(i) => Some(ConstVal::Int(-i)),
+            ConstVal::Int(i) => i.checked_neg().map(ConstVal::Int),
             ConstVal::Float(f) => Some(ConstVal::Float(-f)),
             _ => None,
         },
@@ -381,10 +381,12 @@ fn fold_expr(expr: &Expr) -> Option<ConstVal> {
             let l = fold_expr(left)?;
             let r = fold_expr(right)?;
             match (l, r, op.as_str()) {
-                (ConstVal::Int(a), ConstVal::Int(b), "+") => Some(ConstVal::Int(a + b)),
-                (ConstVal::Int(a), ConstVal::Int(b), "-") => Some(ConstVal::Int(a - b)),
-                (ConstVal::Int(a), ConstVal::Int(b), "*") => Some(ConstVal::Int(a * b)),
-                (ConstVal::Int(a), ConstVal::Int(b), "%") if b != 0 => Some(ConstVal::Int(a % b)),
+                (ConstVal::Int(a), ConstVal::Int(b), "+") => a.checked_add(b).map(ConstVal::Int),
+                (ConstVal::Int(a), ConstVal::Int(b), "-") => a.checked_sub(b).map(ConstVal::Int),
+                (ConstVal::Int(a), ConstVal::Int(b), "*") => a.checked_mul(b).map(ConstVal::Int),
+                (ConstVal::Int(a), ConstVal::Int(b), "%") if b != 0 => {
+                    a.checked_rem(b).map(ConstVal::Int)
+                }
                 (ConstVal::Int(a), ConstVal::Int(b), "/") if b != 0 => {
                     Some(ConstVal::Float((a as f64) / (b as f64)))
                 }
@@ -411,6 +413,8 @@ pub struct Compiler<'a> {
     argcount: usize,
     name: String,
     loop_breaks: Vec<Vec<usize>>,
+    try_depth: usize,
+    loop_try_depths: Vec<usize>,
     cell_vars: HashSet<String>,
     free_vars: HashSet<String>,
     nested_refs: HashSet<String>,
@@ -433,6 +437,8 @@ impl<'a> Compiler<'a> {
             argcount: 0,
             name: name.to_string(),
             loop_breaks: Vec::new(),
+            try_depth: 0,
+            loop_try_depths: Vec::new(),
             cell_vars: HashSet::new(),
             free_vars: HashSet::new(),
             nested_refs: HashSet::new(),
@@ -493,7 +499,7 @@ impl<'a> Compiler<'a> {
         if self.const_vars.contains(name) {
             return true;
         }
-        if self.locals.contains_key(name) {
+        if self.locals.contains_key(name) || self.cell_vars.contains(name) {
             return false;
         }
         let mut cur = self.parent.as_deref();
@@ -501,7 +507,7 @@ impl<'a> Compiler<'a> {
             if p.const_vars.contains(name) {
                 return true;
             }
-            if p.locals.contains_key(name) {
+            if p.locals.contains_key(name) || p.cell_vars.contains(name) {
                 return false;
             }
             cur = p.parent.as_deref();
@@ -581,6 +587,8 @@ impl<'a> Compiler<'a> {
             argcount: params.len(),
             name: name.to_string(),
             loop_breaks: Vec::new(),
+            try_depth: 0,
+            loop_try_depths: Vec::new(),
             cell_vars: HashSet::new(),
             free_vars: HashSet::new(),
             nested_refs: HashSet::new(),
@@ -707,10 +715,12 @@ impl<'a> Compiler<'a> {
                 let jf = self.instructions.len();
                 self.emit(Op::JumpIfFalse(0));
                 self.loop_breaks.push(Vec::new());
+                self.loop_try_depths.push(self.try_depth);
                 self.compile_stmt(body)?;
                 self.emit(Op::Jump(start));
                 let end = self.instructions.len();
                 self.patch_jump(jf, end);
+                self.loop_try_depths.pop();
                 if let Some(breaks) = self.loop_breaks.pop() {
                     for b in breaks {
                         self.patch_jump(b, end);
@@ -724,6 +734,7 @@ impl<'a> Compiler<'a> {
                 step,
                 body,
             } => {
+                let saved_locals = self.locals.clone();
                 let cur_idx = self.alloc_local(name);
                 let end_idx = self.new_temp();
                 let step_idx = self.new_temp();
@@ -745,6 +756,7 @@ impl<'a> Compiler<'a> {
                 self.emit(Op::ForCheck(cur_idx, end_idx, step_idx, 0));
 
                 self.loop_breaks.push(Vec::new());
+                self.loop_try_depths.push(self.try_depth);
                 if !self.is_module && self.nested_refs.contains(name) {
                     self.cell_vars.insert(name.clone());
                     self.emit(Op::LoadLocal(cur_idx));
@@ -758,20 +770,24 @@ impl<'a> Compiler<'a> {
 
                 let exit_pos = self.instructions.len();
                 self.patch_jump(j_exit, exit_pos);
+                self.loop_try_depths.pop();
                 if let Some(breaks) = self.loop_breaks.pop() {
                     for b in breaks {
                         self.patch_jump(b, exit_pos);
                     }
                 }
+                self.locals = saved_locals;
             }
             Stmt::LoopStmt(body) => {
                 let start = self.instructions.len();
                 self.loop_breaks.push(Vec::new());
+                self.loop_try_depths.push(self.try_depth);
                 for s in body {
                     self.compile_stmt(s)?;
                 }
                 self.emit(Op::Jump(start));
                 let end = self.instructions.len();
+                self.loop_try_depths.pop();
                 if let Some(breaks) = self.loop_breaks.pop() {
                     for b in breaks {
                         self.patch_jump(b, end);
@@ -784,6 +800,10 @@ impl<'a> Compiler<'a> {
             Stmt::BreakStmt => {
                 if self.loop_breaks.is_empty() {
                     return Err("'break' used outside of a loop".to_string());
+                }
+                let loop_try_depth = self.loop_try_depths.last().copied().unwrap_or(0);
+                for _ in loop_try_depth..self.try_depth {
+                    self.emit(Op::PopTry);
                 }
                 let j = self.instructions.len();
                 self.emit(Op::Jump(0));
@@ -826,12 +846,15 @@ impl<'a> Compiler<'a> {
                 catch_name,
                 catch_block,
             } => {
+                let saved_locals = self.locals.clone();
                 let catch_slot = self.alloc_local(catch_name);
                 let setup_pos = self.instructions.len();
                 self.emit(Op::SetupTry(0, catch_slot));
+                self.try_depth += 1;
                 for s in try_block {
                     self.compile_stmt(s)?;
                 }
+                self.try_depth -= 1;
                 self.emit(Op::PopTry);
                 let j_end = self.instructions.len();
                 self.emit(Op::Jump(0));
@@ -846,6 +869,7 @@ impl<'a> Compiler<'a> {
                 for s in catch_block {
                     self.compile_stmt(s)?;
                 }
+                self.locals = saved_locals;
                 self.patch_jump(j_end, self.instructions.len());
             }
             Stmt::MatchStmt { value, arms } => {
@@ -1148,6 +1172,7 @@ impl<'a> Compiler<'a> {
 
         let mut end_jumps = Vec::new();
         for arm in arms {
+            let saved_locals = self.locals.clone();
             self.emit(Op::LoadLocal(val_idx));
             let pat_idx = self.add_const(ConstVal::Pattern(arm.pattern.clone()));
             self.emit(Op::MatchPattern(pat_idx));
@@ -1215,6 +1240,7 @@ impl<'a> Compiler<'a> {
             if let Some(jg) = j_guard {
                 self.patch_jump(jg, next_pos);
             }
+            self.locals = saved_locals;
         }
 
         if is_expr {

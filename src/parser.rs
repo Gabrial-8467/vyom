@@ -15,6 +15,9 @@ impl Parser {
     }
 
     pub fn parse(mut self) -> Result<Vec<Stmt>, String> {
+        if self.tokens.is_empty() {
+            return Ok(Vec::new());
+        }
         let mut stmts = Vec::new();
         while !self.is_at_end() {
             stmts.push(Stmt::Line(self.peek().lineno));
@@ -94,7 +97,10 @@ impl Parser {
     fn parse_type_expr(&mut self) -> Result<String, String> {
         let mut parts = Vec::new();
         loop {
-            if matches!(self.peek().ty, TokenType::Ident | TokenType::Set | TokenType::Array) {
+            if matches!(
+                self.peek().ty,
+                TokenType::Ident | TokenType::Set | TokenType::Array | TokenType::TypeKeyword
+            ) {
                 let mut part = self.advance().lexeme.clone();
                 if self.match_tok(TokenType::LBracket) {
                     part.push('[');
@@ -110,10 +116,13 @@ impl Parser {
                             part.push_str(&self.advance().lexeme);
                         }
                     }
+                    if depth > 0 {
+                        return Err(format!("[line {}] Unterminated '[' in type annotation.", self.peek().lineno));
+                    }
                 }
                 parts.push(part);
             } else {
-                break;
+                return Err(format!("[line {}] Expect type name.", self.peek().lineno));
             }
             if !self.match_tok(TokenType::Pipe) {
                 break;
@@ -605,7 +614,10 @@ impl Parser {
             self.consume(TokenType::RBrace, "Expect '}' after dict pattern")?;
             return Ok(Pattern::Dict(entries));
         }
-        if self.match_tok(TokenType::Ident) || self.match_tok(TokenType::Set) {
+        if self.match_tok(TokenType::Ident)
+            || self.match_tok(TokenType::Set)
+            || self.match_tok(TokenType::TypeKeyword)
+        {
             let name = self.previous().lexeme.clone();
             if name == "_" {
                 return Ok(Pattern::Wildcard);
@@ -628,6 +640,10 @@ impl Parser {
     fn assignment(&mut self) -> Result<Expr, String> {
         let expr = self.or_expr()?;
         if self.match_tok(TokenType::Eq) {
+            let eq_line = self.previous().lineno;
+            if !matches!(expr, Expr::Variable(_) | Expr::Member { .. } | Expr::Subscript { .. }) {
+                return Err(format!("[line {}] Invalid assignment target.", eq_line));
+            }
             let value = self.assignment()?;
             return Ok(Expr::Assign {
                 target: Box::new(expr),

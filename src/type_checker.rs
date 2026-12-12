@@ -199,6 +199,16 @@ impl TypeChecker {
                 } else {
                     "int".to_string()
                 };
+                let is_num = |t: &str| matches!(t, "int" | "float" | "number" | "any");
+                if !is_num(&st) {
+                    return Err(format!("For-loop start must be a number, got '{st}'."));
+                }
+                if !is_num(&et) {
+                    return Err(format!("For-loop end must be a number, got '{et}'."));
+                }
+                if !is_num(&step_t) {
+                    return Err(format!("For-loop step must be a number, got '{step_t}'."));
+                }
                 let loop_t = if st == "int" && et == "int" && step_t == "int" {
                     "int"
                 } else {
@@ -531,14 +541,50 @@ impl TypeChecker {
             Expr::DictLiteral(_) => Ok("dict".to_string()),
             Expr::SetLiteral(_) => Ok("set".to_string()),
             Expr::ArrayLiteral(_) => Ok("array".to_string()),
-            Expr::FunctionExpr { params, .. } => Ok(format!("fn({})", params.len())),
+            Expr::FunctionExpr {
+                params,
+                param_types,
+                return_type,
+                body,
+            } => {
+                self.push();
+                for p in params {
+                    let pt = param_types
+                        .get(p)
+                        .cloned()
+                        .unwrap_or_else(|| "any".to_string());
+                    self.define(p, pt);
+                }
+                let prev_ret = self.current_return_type.take();
+                self.current_return_type = return_type.clone();
+                let res: Result<(), String> = (|| {
+                    for s in body {
+                        self.check_stmt(s)?;
+                    }
+                    Ok(())
+                })();
+                self.current_return_type = prev_ret;
+                self.pop();
+                res?;
+                Ok(format!("fn({})", params.len()))
+            }
             Expr::IsPattern { expr, .. } => {
                 self.infer_expr(expr)?;
                 Ok("bool".to_string())
             }
             Expr::SuperMember { .. } => Ok("any".to_string()),
-            Expr::MatchExpr { value, .. } => {
+            Expr::MatchExpr { value, arms } => {
                 self.infer_expr(value)?;
+                for arm in arms {
+                    if let Some(g) = &arm.guard {
+                        self.infer_expr(g)?;
+                    }
+                    self.push();
+                    for s in &arm.body {
+                        self.check_stmt(s)?;
+                    }
+                    self.pop();
+                }
                 Ok("any".to_string())
             }
             Expr::Member { base, .. } => {

@@ -6,5 +6,6 @@ pub mod lexer;
 pub mod line_editor;
 pub mod lsp;
 pub mod parser;
+pub mod pkg;
 pub mod type_checker;
 pub mod vm;
