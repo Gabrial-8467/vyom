@@ -6,6 +6,3 @@ edition = "2021"
 [[bin]]
 name = "vyom"
 path = "src/main.rs"
-
-[dependencies]
-macroquad = "0.4"
